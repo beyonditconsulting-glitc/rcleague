@@ -5,6 +5,7 @@ export const state = {
   playerName: '',
   difficulty: 'pro',
   matchLength: 180,
+  invertSteering: false,
   lastResult: null, // { playerScore, aiScore, carId, playerName }
 };
 
@@ -15,6 +16,7 @@ export function loadSavedPrefs() {
       const p = JSON.parse(raw);
       if (p.selectedCarId) state.selectedCarId = p.selectedCarId;
       if (p.playerName) state.playerName = p.playerName;
+      if (typeof p.invertSteering === 'boolean') state.invertSteering = p.invertSteering;
     }
   } catch (e) { /* ignore corrupt prefs */ }
 }
@@ -24,6 +26,7 @@ export function savePrefs() {
     localStorage.setItem('rcleague_prefs', JSON.stringify({
       selectedCarId: state.selectedCarId,
       playerName: state.playerName,
+      invertSteering: state.invertSteering,
     }));
   } catch (e) { /* storage unavailable */ }
 }

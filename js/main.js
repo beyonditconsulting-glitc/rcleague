@@ -33,6 +33,7 @@ function refreshSetupCarName() {
 document.getElementById('btn-play').addEventListener('click', () => {
   refreshSetupCarName();
   document.getElementById('setup-player-name').value = state.playerName || '';
+  document.getElementById('setup-invert-steering').checked = state.invertSteering;
   showScreen('screen-setup');
 });
 document.getElementById('btn-garage').addEventListener('click', () => {
@@ -70,6 +71,7 @@ document.getElementById('btn-setup-start').addEventListener('click', () => {
   state.difficulty = document.getElementById('setup-difficulty').value;
   state.matchLength = parseInt(document.getElementById('setup-length').value, 10);
   state.playerName = document.getElementById('setup-player-name').value.trim().slice(0, 20);
+  state.invertSteering = document.getElementById('setup-invert-steering').checked;
   savePrefs();
   startMatch();
 });
@@ -106,6 +108,7 @@ function startMatch() {
     carId: state.selectedCarId,
     difficulty: state.difficulty,
     matchLength: state.matchLength,
+    invertSteering: state.invertSteering,
     onHud: (d) => {
       document.getElementById('score-blue').textContent = d.scoreBlue;
       document.getElementById('score-orange').textContent = d.scoreOrange;

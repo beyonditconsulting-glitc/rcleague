@@ -54,6 +54,56 @@ function fieldLineTexture() {
   return tex;
 }
 
+function makeBannerTexture(text, accentHex, bgHex) {
+  const W = 1024, H = 192;
+  const canvas = document.createElement('canvas');
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext('2d');
+
+  const grad = ctx.createLinearGradient(0, 0, W, 0);
+  grad.addColorStop(0, bgHex);
+  grad.addColorStop(0.5, '#0d1026');
+  grad.addColorStop(1, bgHex);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.strokeStyle = accentHex;
+  ctx.lineWidth = 10;
+  ctx.strokeRect(5, 5, W - 10, H - 10);
+  ctx.strokeStyle = 'rgba(255,255,255,0.25)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(18, 18, W - 36, H - 36);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 96px "Rajdhani", Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.shadowColor = accentHex;
+  ctx.shadowBlur = 28;
+  ctx.fillText(text, W / 2, H / 2 + 4);
+  ctx.shadowBlur = 0;
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+function buildBanner(text, zSign, accentHex, bgHex) {
+  const bannerW = ARENA.goalHalfWidth * 1.9;
+  const bannerH = bannerW * 0.19;
+  const bannerY = ARENA.goalHeight + (ARENA.height - ARENA.goalHeight) * 0.42;
+  const mat = new THREE.MeshStandardMaterial({
+    map: makeBannerTexture(text, accentHex, bgHex),
+    emissive: new THREE.Color(accentHex), emissiveIntensity: 0.25,
+    roughness: 0.55, metalness: 0.1, side: THREE.DoubleSide,
+  });
+  const banner = new THREE.Mesh(new THREE.PlaneGeometry(bannerW, bannerH), mat);
+  banner.position.set(0, bannerY, zSign * (ARENA.halfZ - 0.12));
+  banner.rotation.y = zSign > 0 ? Math.PI : 0;
+  return banner;
+}
+
 export function buildArena(scene) {
   scene.background = makeSkyTexture();
   scene.fog = new THREE.Fog(0x1a1f3a, 55, 130);
@@ -149,6 +199,10 @@ export function buildArena(scene) {
   const goalBlue = buildGoal(-1, 0x2fa3ff);   // player defends -Z
   const goalOrange = buildGoal(1, 0xff7a2f);  // player defends +Z
   group.add(goalBlue, goalOrange);
+
+  // Sponsor banners spanning the header wall above each goal
+  group.add(buildBanner('LitDecals.com', -1, '#2fa3ff', '#0a1030'));
+  group.add(buildBanner('FindRC.Parts', 1, '#ff7a2f', '#1a0f05'));
 
   // Boost pads
   const boostPads = [];
