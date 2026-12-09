@@ -5,7 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <title>RC League — RC Car Soccer</title>
 <meta name="description" content="RC League: a fast arcade hybrid of RC racing and soccer. Pick your rig from Arrma, Losi, Kyosho and Traxxas and smash goals." />
-<link rel="icon" href="data:,">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/brand/favicon-32.png">
+<link rel="icon" type="image/png" sizes="64x64" href="assets/brand/favicon-64.png">
+<link rel="apple-touch-icon" sizes="180x180" href="assets/brand/favicon-180.png">
 <link rel="stylesheet" href="css/style.css" />
 <script type="importmap">
 {
@@ -25,6 +27,7 @@
 <section id="screen-menu" class="screen">
   <div class="menu-bg-glow"></div>
   <div class="brand">
+    <img src="assets/brand/favicon-512.png" alt="RC League" class="brand-logo" />
     <h1>RC<span>LEAGUE</span></h1>
     <p class="tagline">Radio-controlled rigs. Full-size soccer. Zero mercy.</p>
   </div>
@@ -50,8 +53,11 @@
       <div><kbd>Ctrl</kbd><span>Drift / handbrake</span></div>
       <div><kbd>C</kbd><span>Switch camera</span></div>
       <div><kbd>Esc</kbd><span>Pause</span></div>
+      <div><kbd>Q</kbd><span>Turbo Boost — instant speed burst (cooldown)</span></div>
+      <div><kbd>E</kbd><span>Smoke Screen — drops a cloud that slows and blinds cars inside it</span></div>
+      <div><kbd>R</kbd><span>Oil Slick — drops a hazard that spins out the next car to cross it</span></div>
     </div>
-    <p class="howto-note">Drive into the boost pads scattered around the pitch to refill your meter. Full pads (glowing, corner pads) refill 100%, small pads refill 25%. Smash the ball into the glowing net at the far end — defend your own glowing net at the near end. Hit opposing cars at high speed while boosting to demolish them and send them back to their net.</p>
+    <p class="howto-note">Drive into the boost pads scattered around the pitch to refill your meter. Full pads (glowing, corner pads) refill 100%, small pads refill 25%. Smash the ball into the glowing net at the far end — defend your own glowing net at the near end. Hit opposing cars at high speed while boosting to demolish them and send them back to their net. Turbo, Smoke and Oil Slick each recharge on their own cooldown — watch the icons above the speedometer.</p>
     <button class="btn" id="btn-howto-back">Back</button>
   </div>
 </section>
@@ -120,6 +126,9 @@
       <div><kbd>Shift</kbd> Boost</div>
       <div><kbd>Space</kbd> Jump x2</div>
       <div><kbd>Ctrl</kbd> Drift</div>
+      <div><kbd>Q</kbd> Turbo Boost</div>
+      <div><kbd>E</kbd> Smoke Screen</div>
+      <div><kbd>R</kbd> Oil Slick</div>
     </div>
     <div class="setup-actions">
       <button class="btn" id="btn-setup-back">Back</button>
@@ -140,8 +149,14 @@
       <div class="boost-bar"><div class="boost-fill" id="boost-fill"></div></div>
       <div class="boost-label" id="boost-label">100</div>
     </div>
+    <div class="ability-row">
+      <div class="ability-icon ability-turbo" id="ability-turbo" title="Turbo Boost (Q)"><span>Q</span><div class="ability-fill" id="ability-turbo-fill"></div></div>
+      <div class="ability-icon ability-smoke" id="ability-smoke" title="Smoke Screen (E)"><span>E</span><div class="ability-fill" id="ability-smoke-fill"></div></div>
+      <div class="ability-icon ability-oil" id="ability-oil" title="Oil Slick (R)"><span>R</span><div class="ability-fill" id="ability-oil-fill"></div></div>
+    </div>
     <div class="speed-readout" id="speed-readout">0 <small>mph</small></div>
   </div>
+  <div class="smoke-overlay" id="smoke-overlay"></div>
   <div class="kickoff-banner hidden" id="kickoff-banner"></div>
   <div class="goal-banner hidden" id="goal-banner"></div>
   <button class="btn btn-pause" id="btn-pause">II</button>

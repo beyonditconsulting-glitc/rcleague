@@ -24,6 +24,14 @@ function fmtClock(seconds) {
   return `${m}:${r.toString().padStart(2, '0')}`;
 }
 
+function setAbilityIcon(name, charge) {
+  const pct = Math.max(0, Math.min(1, charge));
+  const fill = document.getElementById(`ability-${name}-fill`);
+  const icon = document.getElementById(`ability-${name}`);
+  if (fill) fill.style.height = `${pct * 100}%`;
+  if (icon) icon.classList.toggle('ability-ready', pct >= 1);
+}
+
 function refreshSetupCarName() {
   const car = getCar(state.selectedCarId);
   document.getElementById('setup-car-name').textContent = `${BRANDS[car.brand].name} ${car.model}`;
@@ -116,6 +124,10 @@ function startMatch() {
       document.getElementById('boost-fill').style.width = `${d.boost}%`;
       document.getElementById('boost-label').textContent = Math.round(d.boost);
       document.getElementById('speed-readout').innerHTML = `${d.speedMph} <small>mph</small>`;
+      setAbilityIcon('turbo', d.turboCharge);
+      setAbilityIcon('smoke', d.smokeCharge);
+      setAbilityIcon('oil', d.oilCharge);
+      document.getElementById('smoke-overlay').classList.toggle('active', !!d.smokeFog);
     },
     onKickoff: () => {
       const banner = document.getElementById('kickoff-banner');

@@ -78,12 +78,24 @@ export class AIDriver {
     const jumpPressed = false; // kept simple/stable: AI stays grounded, still a strong ball-chaser
     const drift = Math.abs(diff) > 0.8 && Math.abs(car.speed) > 6;
 
+    // Special abilities: occasional, scaled by aggression/difficulty so rookies use them rarely.
+    const useChance = this.cfg.aggression;
+    const turboPressed = car.turboCooldown <= 0 && Math.abs(car.speed) > 4
+      && Math.random() < 0.6 * dt * useChance;
+    const smokePressed = car.smokeCooldown <= 0 && !defensiveNeed
+      && Math.random() < 0.25 * dt * useChance;
+    const oilPressed = car.oilCooldown <= 0
+      && Math.random() < 0.2 * dt * useChance;
+
     return {
       throttle,
       steer,
       boost: wantBoost && car.boost > 15,
       jumpPressed,
       drift,
+      turboPressed,
+      smokePressed,
+      oilPressed,
     };
   }
 }

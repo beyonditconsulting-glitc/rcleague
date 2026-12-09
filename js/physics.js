@@ -29,6 +29,19 @@ export class CarController {
     this.supersonic = false;
     this.lastHitTime = -10;
 
+    // Special abilities: cooldown-gated, independent of the Shift boost meter.
+    this.turboCooldown = 0;
+    this.turboCooldownMax = 7;
+    this.turboFlashTimer = 0;  // >0 briefly after a turbo fires, for visual feedback
+    this.turboBurstTimer = 0;  // >0 while the temporary top-speed bonus is active
+    this.smokeCooldown = 0;
+    this.smokeCooldownMax = 9;
+    this.oilCooldown = 0;
+    this.oilCooldownMax = 9;
+    this.spinOutTimer = 0;     // >0 while spun out by an oil slick
+    this._spinDir = 1;
+    this.slowTimer = 0;        // >0 while slowed by a smoke cloud
+
     const s = car.stats;
     this.maxSpeed = 14 + s.topSpeed * 3.4;
     this.accel = 11 + s.acceleration * 3.1;
@@ -36,6 +49,19 @@ export class CarController {
     this.boostTopSpeedBonus = 9 + s.boost * 1.6;
     this.boostAccel = 16 + s.boost * 2.6;
     this.armor = s.armor;
+  }
+
+  // Called externally when the car drives over an (unused) oil slick.
+  spinOut(dir) {
+    if (this.spinOutTimer > 0) return;
+    this.spinOutTimer = 0.9;
+    this._spinDir = dir || (Math.random() < 0.5 ? -1 : 1);
+    this.speed *= 0.45;
+  }
+
+  // Called externally, every frame the car is inside a smoke cloud.
+  applySlow() {
+    this.slowTimer = Math.max(this.slowTimer, 0.3);
   }
 
   get forward() {
@@ -75,31 +101,59 @@ export class CarController {
     if (this.boosting) this.boost = clamp(this.boost - dt * 33, 0, 100);
     else this.boost = clamp(this.boost + dt * 4, 0, 100); // slow passive regen when not boosting (arcade-friendly)
 
+    // Special ability cooldowns recharge continuously.
+    this.turboCooldown = Math.max(0, this.turboCooldown - dt);
+    this.smokeCooldown = Math.max(0, this.smokeCooldown - dt);
+    this.oilCooldown = Math.max(0, this.oilCooldown - dt);
+    this.turboFlashTimer = Math.max(0, this.turboFlashTimer - dt);
+    this.turboBurstTimer = Math.max(0, this.turboBurstTimer - dt);
+    this.slowTimer = Math.max(0, this.slowTimer - dt);
+
+    if (input.turboPressed && this.turboCooldown <= 0 && this.grounded) {
+      this.turboCooldown = this.turboCooldownMax;
+      this.turboFlashTimer = 0.45;
+      this.turboBurstTimer = 1.1;
+      const kick = this.maxSpeed * 0.35 + 4;
+      this.speed += Math.sign(this.speed) >= 0 ? kick : -kick;
+    }
+
     if (this.grounded) {
-      const targetMax = this.maxSpeed + (this.boosting ? this.boostTopSpeedBonus : 0);
-      const accelNow = this.boosting ? this.boostAccel : this.accel;
-      let throttle = input.throttle;
-      if (this.boosting && throttle <= 0) throttle = 1;
+      const slowMul = this.slowTimer > 0 ? 0.55 : 1;
+      const turboBonus = this.turboBurstTimer > 0 ? this.maxSpeed * 0.5 + 6 : 0;
+      const targetMax = (this.maxSpeed + (this.boosting ? this.boostTopSpeedBonus : 0) + turboBonus) * slowMul;
+      const accelNow = (this.boosting ? this.boostAccel : this.accel) * slowMul * (this.turboBurstTimer > 0 ? 1.6 : 1);
 
-      if (throttle !== 0) {
-        this.speed += throttle * accelNow * dt;
+      if (this.spinOutTimer > 0) {
+        // oil-slick spin-out: ignore player input, spin freely and bleed speed
+        this.spinOutTimer -= dt;
+        this.yawRate = this._spinDir * 7;
+        this.yaw += this.yawRate * dt;
+        this.speed *= Math.pow(0.35, dt);
       } else {
-        // engine braking / rolling friction toward 0
-        this.speed -= Math.sign(this.speed) * accelNow * 0.6 * dt;
-        if (Math.abs(this.speed) < 0.4) this.speed = 0;
-      }
-      this.speed = clamp(this.speed, -targetMax * 0.55, targetMax);
+        let throttle = input.throttle;
+        if (this.boosting && throttle <= 0) throttle = 1;
 
-      // steering: less authority at low speed & when reversing feels natural
-      const speedFactor = clamp(Math.abs(this.speed) / 6, 0.25, 1);
-      const dirSign = this.speed < 0 ? -1 : 1;
-      const targetYawRate = input.steer * this.maxYawRate * speedFactor * dirSign;
-      this.yawRate = lerp(this.yawRate, targetYawRate, clamp(dt * 8, 0, 1));
-      this.yaw += this.yawRate * dt;
+        if (throttle !== 0) {
+          this.speed += throttle * accelNow * dt;
+        } else {
+          // engine braking / rolling friction toward 0
+          this.speed -= Math.sign(this.speed) * accelNow * 0.6 * dt;
+          if (Math.abs(this.speed) < 0.4) this.speed = 0;
+        }
+        this.speed = clamp(this.speed, -targetMax * 0.55, targetMax);
 
-      // drift: widen slip, boosts yaw rate a bit, lowers grip (handled visually elsewhere)
-      if (input.drift && Math.abs(this.speed) > 4) {
-        this.yaw += input.steer * this.maxYawRate * 0.9 * dt;
+        // steering: less authority at low speed; direction stays consistent whether
+        // driving forward or reversing (arcade-style, not wheel-realistic) so that
+        // e.g. the left key always swings the car's nose the same way on screen.
+        const speedFactor = clamp(Math.abs(this.speed) / 6, 0.25, 1);
+        const targetYawRate = input.steer * this.maxYawRate * speedFactor;
+        this.yawRate = lerp(this.yawRate, targetYawRate, clamp(dt * 8, 0, 1));
+        this.yaw += this.yawRate * dt;
+
+        // drift: widen slip, boosts yaw rate a bit, lowers grip (handled visually elsewhere)
+        if (input.drift && Math.abs(this.speed) > 4) {
+          this.yaw += input.steer * this.maxYawRate * 0.9 * dt;
+        }
       }
 
       this.vel.x = Math.sin(this.yaw) * this.speed;
@@ -157,7 +211,7 @@ export class CarController {
     if (this.pos.z > maxZ) { this.pos.z = maxZ; this.vel.z *= -0.2; }
     if (this.pos.z < -maxZ) { this.pos.z = -maxZ; this.vel.z *= -0.2; }
 
-    this.supersonic = this.boosting && Math.abs(this.speed) > this.maxSpeed * 0.9;
+    this.supersonic = (this.boosting && Math.abs(this.speed) > this.maxSpeed * 0.9) || this.turboFlashTimer > 0;
   }
 }
 

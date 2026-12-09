@@ -41,6 +41,43 @@ function ballTexture() {
   return tex;
 }
 
+function smokeTexture() {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size; canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const grad = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  grad.addColorStop(0, 'rgba(210,210,215,0.9)');
+  grad.addColorStop(0.5, 'rgba(160,160,170,0.5)');
+  grad.addColorStop(1, 'rgba(140,140,150,0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function oilTexture() {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size; canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const grad = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  grad.addColorStop(0, 'rgba(10,8,6,1)');
+  grad.addColorStop(0.75, 'rgba(18,14,10,0.95)');
+  grad.addColorStop(1, 'rgba(18,14,10,0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+  ctx.strokeStyle = 'rgba(100,140,170,0.35)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.ellipse(size * 0.4, size * 0.45, size * 0.22, size * 0.12, 0.6, 0, Math.PI * 2);
+  ctx.stroke();
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 function mphFromMs(ms) { return Math.round(Math.abs(ms) * 2.2369); }
 
 const KICKOFF_SPAWNS = {
@@ -59,6 +96,9 @@ export class Match {
     this.timeRemaining = opts.matchLength;
     this.keys = {};
     this.prevSpace = false;
+    this.prevQ = false;
+    this.prevE = false;
+    this.prevR = false;
     this.cameraMode = 'chase';
     this.clock = new THREE.Clock();
     this._bound = {};
@@ -136,6 +176,14 @@ export class Match {
 
     this.cameraPos = new THREE.Vector3(0, 10, 30);
     this.cameraLook = new THREE.Vector3();
+
+    // Special-ability hazards (smoke clouds / oil slicks), shared assets
+    this.smokeClouds = [];
+    this.oilSlicks = [];
+    this.playerInSmoke = false;
+    this._smokeTex = smokeTexture();
+    this._oilGeo = new THREE.CircleGeometry(1, 24);
+    this._oilTex = oilTexture();
   }
 
   _initInput() {
@@ -159,7 +207,18 @@ export class Match {
     const jumpPressed = spaceNow && !this.prevSpace;
     this.prevSpace = spaceNow;
     const drift = !!(k['ControlLeft'] || k['ControlRight']);
-    return { throttle, steer, boost, jumpPressed, drift };
+
+    const qNow = !!k['KeyQ'];
+    const turboPressed = qNow && !this.prevQ;
+    this.prevQ = qNow;
+    const eNow = !!k['KeyE'];
+    const smokePressed = eNow && !this.prevE;
+    this.prevE = eNow;
+    const rNow = !!k['KeyR'];
+    const oilPressed = rNow && !this.prevR;
+    this.prevR = rNow;
+
+    return { throttle, steer, boost, jumpPressed, drift, turboPressed, smokePressed, oilPressed };
   }
 
   _kickoffSequence(first) {
@@ -168,7 +227,97 @@ export class Match {
     this.aiCtrl.respawn(KICKOFF_SPAWNS.ai);
     this.ball.reset(KICKOFF_SPAWNS.ballCenter);
     this.kickoffTimer = 3;
+    this._clearHazards();
     this.opts.onKickoff && this.opts.onKickoff(first);
+  }
+
+  _spawnSmoke(ctrl) {
+    const f = ctrl.forward;
+    const bx = ctrl.pos.x - f.x * (ctrl.dims.halfLength + 1.2);
+    const bz = ctrl.pos.z - f.z * (ctrl.dims.halfLength + 1.2);
+    const group = new THREE.Group();
+    for (let i = 0; i < 6; i++) {
+      const mat = new THREE.SpriteMaterial({ map: this._smokeTex, transparent: true, opacity: 0.8, depthWrite: false });
+      const spr = new THREE.Sprite(mat);
+      spr.position.set((Math.random() - 0.5) * 1.6, 0.4 + Math.random() * 0.9, (Math.random() - 0.5) * 1.6);
+      spr.scale.setScalar(1.8 + Math.random() * 1.2);
+      group.add(spr);
+    }
+    group.position.set(bx, 0, bz);
+    this.scene.add(group);
+    this.smokeClouds.push({ group, x: bx, z: bz, radius: 3.2, life: 3.2, maxLife: 3.2 });
+  }
+
+  _spawnOil(ctrl) {
+    const f = ctrl.forward;
+    const bx = ctrl.pos.x - f.x * (ctrl.dims.halfLength + 1.0);
+    const bz = ctrl.pos.z - f.z * (ctrl.dims.halfLength + 1.0);
+    const mat = new THREE.MeshStandardMaterial({ map: this._oilTex, transparent: true, roughness: 0.15, metalness: 0.4 });
+    const mesh = new THREE.Mesh(this._oilGeo, mat);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.scale.set(1.9, 1.9, 1);
+    mesh.position.set(bx, 0.03, bz);
+    this.scene.add(mesh);
+    this.oilSlicks.push({ mesh, x: bx, z: bz, radius: 1.9, used: false, life: 9 });
+  }
+
+  _updateHazards(dt) {
+    for (let i = this.smokeClouds.length - 1; i >= 0; i--) {
+      const c = this.smokeClouds[i];
+      c.life -= dt;
+      const t = 1 - c.life / c.maxLife;
+      for (const s of c.group.children) s.material.opacity = Math.max(0, (1 - t) * 0.8);
+      c.group.scale.setScalar(1 + t * 0.6);
+      if (c.life <= 0) {
+        this.scene.remove(c.group);
+        for (const s of c.group.children) s.material.dispose();
+        this.smokeClouds.splice(i, 1);
+        continue;
+      }
+      for (const ctrl of [this.playerCtrl, this.aiCtrl]) {
+        const dx = ctrl.pos.x - c.x, dz = ctrl.pos.z - c.z;
+        if (dx * dx + dz * dz < c.radius * c.radius) ctrl.applySlow();
+      }
+    }
+
+    this.playerInSmoke = this.smokeClouds.some((c) => {
+      const dx = this.playerCtrl.pos.x - c.x, dz = this.playerCtrl.pos.z - c.z;
+      return dx * dx + dz * dz < c.radius * c.radius;
+    });
+
+    for (let i = this.oilSlicks.length - 1; i >= 0; i--) {
+      const o = this.oilSlicks[i];
+      o.life -= dt;
+      if (!o.used) {
+        for (const ctrl of [this.playerCtrl, this.aiCtrl]) {
+          const dx = ctrl.pos.x - o.x, dz = ctrl.pos.z - o.z;
+          if (dx * dx + dz * dz < o.radius * o.radius && ctrl.grounded && ctrl.spinOutTimer <= 0 && ctrl.demoTimer <= 0) {
+            ctrl.spinOut();
+            o.used = true;
+            o.life = Math.min(o.life, 0.5);
+          }
+        }
+      }
+      if (o.life <= 0) {
+        this.scene.remove(o.mesh);
+        o.mesh.material.dispose();
+        this.oilSlicks.splice(i, 1);
+      }
+    }
+  }
+
+  _clearHazards() {
+    for (const c of this.smokeClouds) {
+      this.scene.remove(c.group);
+      for (const s of c.group.children) s.material.dispose();
+    }
+    this.smokeClouds.length = 0;
+    for (const o of this.oilSlicks) {
+      this.scene.remove(o.mesh);
+      o.mesh.material.dispose();
+    }
+    this.oilSlicks.length = 0;
+    this.playerInSmoke = false;
   }
 
   setPaused(paused) {
@@ -185,6 +334,10 @@ export class Match {
     window.removeEventListener('keydown', this._onKeyDown);
     window.removeEventListener('keyup', this._onKeyUp);
     cancelAnimationFrame(this._raf);
+    this._clearHazards();
+    this._smokeTex.dispose();
+    this._oilTex.dispose();
+    this._oilGeo.dispose();
     this.renderer.dispose();
   }
 
@@ -236,8 +389,27 @@ export class Match {
     const playerInput = this._readPlayerInput();
     const aiInput = this.aiDriver.computeInput(dt, this.aiCtrl, this.ball, bounds, this.arenaInfo);
 
+    if (playerInput.smokePressed && this.playerCtrl.smokeCooldown <= 0) {
+      this.playerCtrl.smokeCooldown = this.playerCtrl.smokeCooldownMax;
+      this._spawnSmoke(this.playerCtrl);
+    }
+    if (playerInput.oilPressed && this.playerCtrl.oilCooldown <= 0) {
+      this.playerCtrl.oilCooldown = this.playerCtrl.oilCooldownMax;
+      this._spawnOil(this.playerCtrl);
+    }
+    if (aiInput.smokePressed && this.aiCtrl.smokeCooldown <= 0) {
+      this.aiCtrl.smokeCooldown = this.aiCtrl.smokeCooldownMax;
+      this._spawnSmoke(this.aiCtrl);
+    }
+    if (aiInput.oilPressed && this.aiCtrl.oilCooldown <= 0) {
+      this.aiCtrl.oilCooldown = this.aiCtrl.oilCooldownMax;
+      this._spawnOil(this.aiCtrl);
+    }
+
     this.playerCtrl.update(dt, playerInput, bounds);
     this.aiCtrl.update(dt, aiInput, bounds);
+
+    this._updateHazards(dt);
 
     resolveCarBallCollision(this.playerCtrl, this.playerDims, this.ball);
     resolveCarBallCollision(this.aiCtrl, this.aiDims, this.ball);
@@ -370,12 +542,17 @@ export class Match {
   }
 
   _pushHud() {
+    const p = this.playerCtrl;
     this.opts.onHud && this.opts.onHud({
       scoreBlue: this.scoreBlue,
       scoreOrange: this.scoreOrange,
       timeRemaining: this.timeRemaining,
-      boost: this.playerCtrl.boost,
-      speedMph: mphFromMs(this.playerCtrl.speed),
+      boost: p.boost,
+      speedMph: mphFromMs(p.speed),
+      turboCharge: 1 - p.turboCooldown / p.turboCooldownMax,
+      smokeCharge: 1 - p.smokeCooldown / p.smokeCooldownMax,
+      oilCharge: 1 - p.oilCooldown / p.oilCooldownMax,
+      smokeFog: this.playerInSmoke,
     });
   }
 
