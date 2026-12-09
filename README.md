@@ -73,6 +73,13 @@ This repo deploys itself: every push to `main` runs
 `.github/workflows/deploy.yml`, which publishes the whole site to GitHub Pages. No build
 step, no npm install — it's static files served as-is.
 
+**One-time step required from a repo owner:** GitHub does not allow a repository's own
+Actions workflow to create a *brand-new* Pages site (it can update an existing one, but
+not create the first one — that needs the Settings UI or an admin-level token the
+workflow isn't given). So the very first time, go to **Settings → Pages** on the repo and
+set **Source** to **GitHub Actions**. After that one click, every future push to `main`
+deploys automatically — no further manual steps, ever.
+
 To make **rcleague.litdecals.com** point here, add this DNS record at your domain
 registrar/DNS provider for `litdecals.com`:
 
