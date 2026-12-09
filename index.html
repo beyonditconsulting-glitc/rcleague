@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<title>RC League — RC Car Soccer</title>
+<meta name="description" content="RC League: a fast arcade hybrid of RC racing and soccer. Pick your rig from Arrma, Losi, Kyosho and Traxxas and smash goals." />
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="css/style.css" />
+<script type="importmap">
+{
+  "imports": {
+    "three": "./assets/vendor/three/build/three.module.js",
+    "three/addons/": "./assets/vendor/three/examples/jsm/"
+  }
+}
+</script>
+<script src="assets/vendor/supabase/supabase.js" defer></script>
+</head>
+<body>
+
+<canvas id="game-canvas"></canvas>
+
+<!-- ============== MAIN MENU ============== -->
+<section id="screen-menu" class="screen">
+  <div class="menu-bg-glow"></div>
+  <div class="brand">
+    <h1>RC<span>LEAGUE</span></h1>
+    <p class="tagline">Radio-controlled rigs. Full-size soccer. Zero mercy.</p>
+  </div>
+  <div class="menu-actions">
+    <button class="btn btn-primary" id="btn-play">Play Match</button>
+    <button class="btn" id="btn-garage">Garage</button>
+    <button class="btn" id="btn-leaderboard-open">Leaderboard</button>
+    <button class="btn" id="btn-howto">How To Play</button>
+  </div>
+  <div class="menu-footer">rcleague.litdecals.com · Unofficial fan project — not affiliated with Arrma, Losi, Kyosho or Traxxas</div>
+</section>
+
+<!-- ============== HOW TO PLAY ============== -->
+<section id="screen-howto" class="screen hidden">
+  <div class="panel">
+    <h2>How To Play</h2>
+    <div class="howto-grid">
+      <div><kbd>W</kbd> / <kbd>&uarr;</kbd><span>Throttle</span></div>
+      <div><kbd>S</kbd> / <kbd>&darr;</kbd><span>Reverse / Brake</span></div>
+      <div><kbd>A</kbd><kbd>D</kbd> / <kbd>&larr;</kbd><kbd>&rarr;</kbd><span>Steer</span></div>
+      <div><kbd>Shift</kbd><span>Boost</span></div>
+      <div><kbd>Space</kbd><span>Jump (double-jump for aerials)</span></div>
+      <div><kbd>Ctrl</kbd><span>Drift / handbrake</span></div>
+      <div><kbd>C</kbd><span>Switch camera</span></div>
+      <div><kbd>Esc</kbd><span>Pause</span></div>
+    </div>
+    <p class="howto-note">Drive into the boost pads scattered around the pitch to refill your meter. Full pads (glowing, corner pads) refill 100%, small pads refill 25%. Smash the ball into the glowing net at the far end — defend your own glowing net at the near end. Hit opposing cars at high speed while boosting to demolish them and send them back to their net.</p>
+    <button class="btn" id="btn-howto-back">Back</button>
+  </div>
+</section>
+
+<!-- ============== GARAGE / CAR SELECT ============== -->
+<section id="screen-garage" class="screen hidden">
+  <div class="garage-wrap">
+    <div class="garage-header">
+      <h2>Garage</h2>
+      <button class="btn" id="btn-garage-back">Back</button>
+    </div>
+    <div class="garage-body">
+      <div class="garage-list" id="garage-list"></div>
+      <div class="garage-preview">
+        <canvas id="preview-canvas"></canvas>
+        <div class="car-info">
+          <div class="car-brand" id="car-brand">ARRMA</div>
+          <div class="car-model" id="car-model">Kraton 8S</div>
+          <div class="stat-bars" id="stat-bars"></div>
+        </div>
+      </div>
+    </div>
+    <div class="garage-footer">
+      <button class="btn btn-primary" id="btn-select-car">Select This Car</button>
+    </div>
+  </div>
+</section>
+
+<!-- ============== MATCH SETUP ============== -->
+<section id="screen-setup" class="screen hidden">
+  <div class="panel">
+    <h2>Match Setup</h2>
+    <div class="setup-row">
+      <span>Your car</span>
+      <strong id="setup-car-name">—</strong>
+      <button class="btn btn-small" id="btn-setup-garage">Change</button>
+    </div>
+    <div class="setup-row">
+      <span>Opponent difficulty</span>
+      <select id="setup-difficulty">
+        <option value="rookie">Rookie</option>
+        <option value="pro" selected>Pro</option>
+        <option value="allstar">All-Star</option>
+      </select>
+    </div>
+    <div class="setup-row">
+      <span>Match length</span>
+      <select id="setup-length">
+        <option value="120">2 minutes</option>
+        <option value="180" selected>3 minutes</option>
+        <option value="300">5 minutes</option>
+      </select>
+    </div>
+    <div class="setup-row">
+      <span>Player name (for leaderboard)</span>
+      <input id="setup-player-name" maxlength="20" placeholder="Your name" />
+    </div>
+    <div class="setup-actions">
+      <button class="btn" id="btn-setup-back">Back</button>
+      <button class="btn btn-primary" id="btn-setup-start">Kick Off</button>
+    </div>
+  </div>
+</section>
+
+<!-- ============== IN-GAME HUD ============== -->
+<section id="hud" class="hidden">
+  <div class="hud-top">
+    <div class="score-pill team-blue"><span id="score-blue">0</span></div>
+    <div class="clock" id="hud-clock">3:00</div>
+    <div class="score-pill team-orange"><span id="score-orange">0</span></div>
+  </div>
+  <div class="hud-bottom">
+    <div class="boost-wrap">
+      <div class="boost-bar"><div class="boost-fill" id="boost-fill"></div></div>
+      <div class="boost-label" id="boost-label">100</div>
+    </div>
+    <div class="speed-readout" id="speed-readout">0 <small>mph</small></div>
+  </div>
+  <div class="kickoff-banner hidden" id="kickoff-banner"></div>
+  <div class="goal-banner hidden" id="goal-banner"></div>
+  <button class="btn btn-pause" id="btn-pause">II</button>
+</section>
+
+<!-- ============== PAUSE ============== -->
+<section id="screen-pause" class="screen hidden">
+  <div class="panel">
+    <h2>Paused</h2>
+    <button class="btn btn-primary" id="btn-resume">Resume</button>
+    <button class="btn" id="btn-quit-match">Quit to Menu</button>
+  </div>
+</section>
+
+<!-- ============== MATCH END ============== -->
+<section id="screen-end" class="screen hidden">
+  <div class="panel">
+    <h2 id="end-title">Match Complete</h2>
+    <p id="end-score" class="end-score">0 — 0</p>
+    <label class="end-label">Submit your result to the leaderboard</label>
+    <div class="end-photo-row">
+      <img id="end-photo-preview" class="photo-preview" alt="profile preview" />
+      <input type="file" id="end-photo-input" accept="image/*" />
+    </div>
+    <div class="end-actions">
+      <button class="btn btn-primary" id="btn-submit-score">Submit Score</button>
+      <button class="btn" id="btn-rematch">Rematch</button>
+      <button class="btn" id="btn-end-menu">Main Menu</button>
+    </div>
+    <p class="end-status" id="end-status"></p>
+  </div>
+</section>
+
+<!-- ============== LEADERBOARD ============== -->
+<section id="screen-leaderboard" class="screen hidden">
+  <div class="panel panel-wide">
+    <div class="garage-header">
+      <h2>Leaderboard</h2>
+      <button class="btn" id="btn-leaderboard-back">Back</button>
+    </div>
+    <div id="leaderboard-status" class="leaderboard-status"></div>
+    <div id="leaderboard-list" class="leaderboard-list"></div>
+  </div>
+</section>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
