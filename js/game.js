@@ -152,7 +152,8 @@ export class Match {
   _readPlayerInput() {
     const k = this.keys;
     const throttle = (k['KeyW'] || k['ArrowUp'] ? 1 : 0) - (k['KeyS'] || k['ArrowDown'] ? 1 : 0);
-    const steer = (k['KeyD'] || k['ArrowRight'] ? 1 : 0) - (k['KeyA'] || k['ArrowLeft'] ? 1 : 0);
+    let steer = (k['KeyD'] || k['ArrowRight'] ? 1 : 0) - (k['KeyA'] || k['ArrowLeft'] ? 1 : 0);
+    if (this.opts.invertSteering) steer = -steer;
     const boost = !!(k['ShiftLeft'] || k['ShiftRight']);
     const spaceNow = !!k['Space'];
     const jumpPressed = spaceNow && !this.prevSpace;

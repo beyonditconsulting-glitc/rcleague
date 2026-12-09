@@ -146,6 +146,13 @@ kbd {
   background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.15); color: var(--text);
   border-radius: 8px; padding: 8px 10px; font-family: inherit; font-size: 0.9rem;
 }
+.setup-checkbox { width: 20px; height: 20px; accent-color: var(--blue); cursor: pointer; }
+.setup-controls-ref {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px;
+  background: rgba(255,255,255,0.04); border-radius: 10px; padding: 12px 14px; margin: 4px 0 16px;
+  font-size: 0.82rem; color: var(--text-dim);
+}
+.setup-controls-ref kbd { margin-right: 2px; }
 .setup-actions { display: flex; justify-content: space-between; margin-top: 10px; }
 
 /* ---------- HUD ---------- */

@@ -17,8 +17,8 @@ function initPreview() {
   scene.background = new THREE.Color(0x1b2138);
 
   camera = new THREE.PerspectiveCamera(32, 1, 0.1, 50);
-  camera.position.set(2.6, 1.5, 3.0);
-  camera.lookAt(0, 0.4, 0);
+  camera.position.set(3.6, 2.1, 4.2);
+  camera.lookAt(0, 0.35, 0);
 
   const hemi = new THREE.HemisphereLight(0xccd8ff, 0x242b4a, 1.1);
   scene.add(hemi);
