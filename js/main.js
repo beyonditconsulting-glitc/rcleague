@@ -165,6 +165,7 @@ function showMatchEnd(result) {
 
   document.getElementById('end-score').textContent = `${result.playerScore} — ${result.aiScore}`;
   document.getElementById('end-status').textContent = '';
+  document.getElementById('end-name-input').value = state.playerName || '';
   pendingPhotoFile = null;
   document.getElementById('end-photo-preview').src = defaultAvatarDataUri();
   document.getElementById('end-photo-input').value = '';
@@ -188,8 +189,10 @@ document.getElementById('btn-submit-score').addEventListener('click', async () =
   btn.disabled = true;
   statusEl.textContent = 'Submitting…';
   const car = getCar(result.carId);
+  const enteredName = document.getElementById('end-name-input').value.trim().slice(0, 20);
+  state.playerName = enteredName;
   const res = await submitScore({
-    playerName: result.playerName || 'Driver',
+    playerName: enteredName || result.playerName || 'Driver',
     score: result.playerScore,
     opponentScore: result.aiScore,
     car: { id: car.id, brand: BRANDS[car.brand].name, model: car.model },

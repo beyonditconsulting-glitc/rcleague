@@ -22,9 +22,14 @@ export class CarController {
     this.boosting = false;
     this.jumpsUsed = 0;
     this.jumpHeld = false;
-    this.flipTimer = 0;
-    this.flipPitch = 0;
-    this.flipRoll = 0;
+    this.flipActive = false;  // true while a double-jump flip animation is playing
+    this.flipElapsed = 0;
+    this.flipDuration = 0.5;
+    this.flipAxis = 'pitch';  // 'pitch' (front/back flip) or 'roll' (side flip)
+    this.flipDir = -1;
+    this.flipAngle = 0;       // current visual rotation offset from the flip, in radians
+    this.flying = false;      // true while holding boost in the air
+    this.flyPitch = 0;        // visual/flight nose pitch while flying, in radians
     this.demoTimer = 0;        // >0 while destroyed/respawning
     this.supersonic = false;
     this.lastHitTime = -10;
@@ -44,8 +49,8 @@ export class CarController {
 
     const s = car.stats;
     this.maxSpeed = 14 + s.topSpeed * 3.4;
-    this.accel = 11 + s.acceleration * 3.1;
-    this.maxYawRate = 1.7 + s.handling * 0.30;
+    this.accel = 9 + s.acceleration * 2.5; // accel toned down ~20% per feedback (was 11 + s.acceleration * 3.1)
+    this.maxYawRate = (1.7 + s.handling * 0.30) * 0.5; // turning sensitivity halved per feedback
     this.boostTopSpeedBonus = 9 + s.boost * 1.6;
     this.boostAccel = 16 + s.boost * 2.6;
     this.armor = s.armor;
@@ -76,9 +81,11 @@ export class CarController {
     this.yawRate = 0;
     this.grounded = true;
     this.jumpsUsed = 0;
-    this.flipTimer = 0;
-    this.flipPitch = 0;
-    this.flipRoll = 0;
+    this.flipActive = false;
+    this.flipElapsed = 0;
+    this.flipAngle = 0;
+    this.flying = false;
+    this.flyPitch = 0;
     this.demoTimer = 0;
   }
 
@@ -94,7 +101,9 @@ export class CarController {
       this.pos.y = this.dims.wheelRadius;
       this.vel.y = 0;
       this.jumpsUsed = 0;
-      this.flipTimer = Math.max(0, this.flipTimer - dt * 3);
+      if (this.flipActive) { this.flipActive = false; this.flipAngle = 0; this.flipElapsed = 0; }
+      this.flying = false;
+      this.flyPitch = lerp(this.flyPitch, 0, clamp(dt * 6, 0, 1));
     }
 
     this.boosting = input.boost && this.boost > 0.5 && this.grounded;
@@ -160,29 +169,50 @@ export class CarController {
       this.vel.z = Math.cos(this.yaw) * this.speed;
     } else {
       // airborne: light directional air control (RL-ish), gravity handled below
-      this.yawRate = lerp(this.yawRate, input.steer * 1.4, dt * 3);
+      this.yawRate = lerp(this.yawRate, input.steer * 0.7, dt * 3);
       this.yaw += this.yawRate * dt;
       this.vel.x *= (1 - dt * 0.15);
       this.vel.z *= (1 - dt * 0.15);
-      if (this.boosting) {
-        this.vel.x += f.x * this.boostAccel * 0.6 * dt;
-        this.vel.z += f.z * this.boostAccel * 0.6 * dt;
-        this.vel.y += 6 * dt;
+
+      // Flight: hold boost while airborne to keep climbing (RL-style flying).
+      // Throttle pitches the nose - forward dives, back climbs - and steers thrust.
+      this.flying = Boolean(input.boost) && this.boost > 0.5 && !this.flipActive;
+      if (this.flying) {
+        this.boost = clamp(this.boost - dt * 24, 0, 100);
+        const targetPitch = clamp(-input.throttle, -1, 1) * (Math.PI / 3.2);
+        this.flyPitch = lerp(this.flyPitch, targetPitch, clamp(dt * 4, 0, 1));
+        const thrust = this.boostAccel * 0.9;
+        this.vel.y += (Math.sin(-this.flyPitch) * thrust + 7) * dt;
+        this.vel.y = clamp(this.vel.y, -16, 16);
+        const drive = Math.cos(this.flyPitch) * thrust;
+        this.vel.x += f.x * drive * dt;
+        this.vel.z += f.z * drive * dt;
+      } else {
+        this.flyPitch = lerp(this.flyPitch, 0, clamp(dt * 3, 0, 1));
       }
     }
 
-    // Jump / flip (double jump like RL)
+    // Jump / flip (double jump like RL): a second jump mid-air triggers a timed
+    // front/back flip (or a side flip if steering hard) instead of a raw pitch nudge.
     if (input.jumpPressed && this.jumpsUsed < 2 && this.demoTimer <= 0) {
       if (this.jumpsUsed === 0) {
         this.vel.y = 9.5;
         this.grounded = false;
       } else {
         this.vel.y = Math.max(this.vel.y, 7.5);
-        this.flipTimer = 1;
-        this.flipPitch = -input.throttle || -1;
-        this.flipRoll = input.steer;
+        this.flipActive = true;
+        this.flipElapsed = 0;
+        this.flipAxis = Math.abs(input.steer) > 0.5 ? 'roll' : 'pitch';
+        this.flipDir = this.flipAxis === 'roll' ? (input.steer >= 0 ? 1 : -1) : ((-input.throttle) || -1);
       }
       this.jumpsUsed++;
+    }
+
+    if (this.flipActive) {
+      this.flipElapsed += dt;
+      const t = Math.min(this.flipElapsed / this.flipDuration, 1);
+      this.flipAngle = this.flipDir * t * Math.PI * 2;
+      if (t >= 1) { this.flipActive = false; this.flipAngle = 0; }
     }
 
     if (!this.grounded) {
@@ -211,7 +241,7 @@ export class CarController {
     if (this.pos.z > maxZ) { this.pos.z = maxZ; this.vel.z *= -0.2; }
     if (this.pos.z < -maxZ) { this.pos.z = -maxZ; this.vel.z *= -0.2; }
 
-    this.supersonic = (this.boosting && Math.abs(this.speed) > this.maxSpeed * 0.9) || this.turboFlashTimer > 0;
+    this.supersonic = (this.boosting && Math.abs(this.speed) > this.maxSpeed * 0.9) || this.turboFlashTimer > 0 || this.flying;
   }
 }
 
@@ -278,8 +308,11 @@ const ARENA_GOAL_DEPTH_FALLBACK = 5;
 export function detectGoal(ball, arenaInfo, bounds) {
   if (Math.abs(ball.pos.x) > arenaInfo.goalHalfWidth) return null;
   if (ball.pos.y > arenaInfo.goalHeight) return null;
-  if (ball.pos.z > bounds.halfZ + 1.0) return 'blue';   // ball went into +Z (orange) net => blue team scores
-  if (ball.pos.z < -(bounds.halfZ + 1.0)) return 'orange'; // ball went into -Z (blue) net => orange team scores
+  // Blue spawns at +Z and attacks toward -Z (the "blue" net); orange spawns at
+  // -Z and attacks toward +Z (the "orange" net) - each team scores by driving
+  // the ball into the net that matches its own attacking direction.
+  if (ball.pos.z > bounds.halfZ + 1.0) return 'orange';  // ball went into +Z (orange) net => orange team scores
+  if (ball.pos.z < -(bounds.halfZ + 1.0)) return 'blue'; // ball went into -Z (blue) net => blue team scores
   return null;
 }
 

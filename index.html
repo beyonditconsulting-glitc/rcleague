@@ -17,7 +17,6 @@
   }
 }
 </script>
-<script src="assets/vendor/supabase/supabase.js" defer></script>
 </head>
 <body>
 
@@ -48,8 +47,8 @@
       <div><kbd>W</kbd> / <kbd>&uarr;</kbd><span>Throttle</span></div>
       <div><kbd>S</kbd> / <kbd>&darr;</kbd><span>Reverse / Brake</span></div>
       <div><kbd>A</kbd><kbd>D</kbd> / <kbd>&larr;</kbd><kbd>&rarr;</kbd><span>Steer</span></div>
-      <div><kbd>Shift</kbd><span>Boost</span></div>
-      <div><kbd>Space</kbd><span>Jump (double-jump for aerials)</span></div>
+      <div><kbd>Shift</kbd><span>Boost — hold it in the air to fly</span></div>
+      <div><kbd>Space</kbd><span>Jump (tap twice for a flip)</span></div>
       <div><kbd>Ctrl</kbd><span>Drift / handbrake</span></div>
       <div><kbd>C</kbd><span>Switch camera</span></div>
       <div><kbd>Esc</kbd><span>Pause</span></div>
@@ -177,6 +176,7 @@
     <h2 id="end-title">Match Complete</h2>
     <p id="end-score" class="end-score">0 — 0</p>
     <label class="end-label">Submit your result to the leaderboard</label>
+    <input type="text" id="end-name-input" class="end-name-input" placeholder="Enter your name" maxlength="20" autocomplete="off" />
     <div class="end-photo-row">
       <img id="end-photo-preview" class="photo-preview" alt="profile preview" />
       <input type="file" id="end-photo-input" accept="image/*" />
