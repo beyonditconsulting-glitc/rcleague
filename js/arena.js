@@ -2,13 +2,13 @@ import * as THREE from 'three';
 
 // Arena dimensions (meters) — enclosed Rocket-League-style pitch.
 export const ARENA = {
-  halfX: 26,      // field half-width
-  halfZ: 40,      // field half-length
-  height: 18,     // wall/ceiling height
-  goalHalfWidth: 8.5,
-  goalHeight: 7.5,
-  goalDepth: 5,
-  cornerCut: 7,   // size of the 45-degree corner bevels
+  halfX: 32.5,       // field half-width (25% larger than the original 26)
+  halfZ: 50,          // field half-length (25% larger than the original 40)
+  height: 22.5,       // wall/ceiling height (25% larger than the original 18)
+  goalHalfWidth: 10.625,
+  goalHeight: 9.375,
+  goalDepth: 6.25,
+  cornerCut: 8.75,    // size of the 45-degree corner bevels
 };
 
 function makeSkyTexture() {
@@ -106,7 +106,7 @@ function buildBanner(text, zSign, accentHex, bgHex) {
 
 export function buildArena(scene) {
   scene.background = makeSkyTexture();
-  scene.fog = new THREE.Fog(0x1a1f3a, 55, 130);
+  scene.fog = new THREE.Fog(0x1a1f3a, 68, 162);
 
   const group = new THREE.Group();
   group.name = 'arena';
@@ -263,7 +263,7 @@ export function buildArena(scene) {
   sun.shadow.camera.top = ARENA.halfZ + 10;
   sun.shadow.camera.bottom = -ARENA.halfZ - 10;
   sun.shadow.camera.near = 1;
-  sun.shadow.camera.far = 120;
+  sun.shadow.camera.far = 150;
   sun.shadow.bias = -0.0015;
   scene.add(sun);
 

@@ -81,8 +81,8 @@ function oilTexture() {
 function mphFromMs(ms) { return Math.round(Math.abs(ms) * 2.2369); }
 
 const KICKOFF_SPAWNS = {
-  player: { x: 0, z: 14, yaw: Math.PI },
-  ai: { x: 0, z: -14, yaw: 0 },
+  player: { x: 0, z: 17.5, yaw: Math.PI },
+  ai: { x: 0, z: -17.5, yaw: 0 },
   ballCenter: null, // set from bounds at runtime
 };
 
@@ -431,8 +431,8 @@ export class Match {
       this.opts.onGoal && this.opts.onGoal(scorer, this.scoreBlue, this.scoreOrange);
     }
 
-    this.playerTrail.update(dt, this.playerCtrl.boosting, { x: this.playerCtrl.pos.x, y: this.playerCtrl.pos.y + 0.1, z: this.playerCtrl.pos.z });
-    this.aiTrail.update(dt, this.aiCtrl.boosting, { x: this.aiCtrl.pos.x, y: this.aiCtrl.pos.y + 0.1, z: this.aiCtrl.pos.z });
+    this.playerTrail.update(dt, this.playerCtrl.boosting || this.playerCtrl.flying, { x: this.playerCtrl.pos.x, y: this.playerCtrl.pos.y + 0.1, z: this.playerCtrl.pos.z });
+    this.aiTrail.update(dt, this.aiCtrl.boosting || this.aiCtrl.flying, { x: this.aiCtrl.pos.x, y: this.aiCtrl.pos.y + 0.1, z: this.aiCtrl.pos.z });
 
     this._syncMeshes();
     this._updateWheelsVisual(dt);
@@ -466,13 +466,22 @@ export class Match {
     this.playerMesh.position.set(this.playerCtrl.pos.x, this.playerCtrl.pos.y - this.playerDims.wheelRadius, this.playerCtrl.pos.z);
     this.playerMesh.rotation.set(0, this.playerCtrl.yaw, 0);
     this.playerMesh.visible = this.playerCtrl.demoTimer <= 0;
-    if (this.playerCtrl.flipTimer > 0) {
-      this.playerMesh.rotateX(this.playerCtrl.flipPitch * 0.4);
+    if (this.playerCtrl.flipActive) {
+      if (this.playerCtrl.flipAxis === 'roll') this.playerMesh.rotateZ(this.playerCtrl.flipAngle);
+      else this.playerMesh.rotateX(this.playerCtrl.flipAngle);
+    } else if (this.playerCtrl.flyPitch) {
+      this.playerMesh.rotateX(this.playerCtrl.flyPitch);
     }
 
     this.aiMesh.position.set(this.aiCtrl.pos.x, this.aiCtrl.pos.y - this.aiDims.wheelRadius, this.aiCtrl.pos.z);
     this.aiMesh.rotation.set(0, this.aiCtrl.yaw, 0);
     this.aiMesh.visible = this.aiCtrl.demoTimer <= 0;
+    if (this.aiCtrl.flipActive) {
+      if (this.aiCtrl.flipAxis === 'roll') this.aiMesh.rotateZ(this.aiCtrl.flipAngle);
+      else this.aiMesh.rotateX(this.aiCtrl.flipAngle);
+    } else if (this.aiCtrl.flyPitch) {
+      this.aiMesh.rotateX(this.aiCtrl.flyPitch);
+    }
 
     this.ballMesh.position.set(this.ball.pos.x, this.ball.pos.y, this.ball.pos.z);
     const speed = Math.hypot(this.ball.vel.x, this.ball.vel.z, this.ball.vel.y);
@@ -505,12 +514,24 @@ export class Match {
 
     if (this.cameraMode === 'chase' || this.phase !== 'playing') {
       const back = 6.5 + (ctrl.supersonic ? 2.2 : 0);
+
+      // Look/lift up toward the ball when it's near and has popped up (e.g. just
+      // after a hit), so an aerial ball doesn't disappear above the frame.
+      const ballDist = Math.hypot(this.ball.pos.x - ctrl.pos.x, this.ball.pos.z - ctrl.pos.z);
+      const ballNear = Math.max(0, 1 - ballDist / 13);
+      const ballAbove = Math.max(0, Math.min(this.ball.pos.y - ctrl.pos.y, 10));
+      const liftBoost = ballNear * ballAbove;
+
       desiredPos = new THREE.Vector3(
         ctrl.pos.x - f.x * back,
-        ctrl.pos.y + 2.6,
+        ctrl.pos.y + 2.6 + liftBoost * 0.35,
         ctrl.pos.z - f.z * back
       );
-      desiredLook = new THREE.Vector3(ctrl.pos.x + f.x * 6, ctrl.pos.y + 0.8, ctrl.pos.z + f.z * 6);
+      desiredLook = new THREE.Vector3(
+        ctrl.pos.x + f.x * 6,
+        ctrl.pos.y + 0.8 + liftBoost * 0.9,
+        ctrl.pos.z + f.z * 6
+      );
     } else {
       const back = 10;
       const midX = (ctrl.pos.x + this.ball.pos.x) / 2;
