@@ -36,23 +36,37 @@ js/
   game.js                 Match engine: scene, camera, HUD data, match flow
   particles.js           Boost trails / goal confetti
   garage.js, ui wiring in main.js
-  leaderboard.js         Global leaderboard (kvdb.io) with a local-storage fallback
-assets/vendor/           Vendored three.js (no runtime CDN dependency)
+  leaderboard.js         Supabase-backed leaderboard with a local-storage fallback
+  supabase-config.js     Your Supabase project URL + anon key go here
+assets/vendor/           Vendored three.js + Supabase JS (no runtime CDN dependency)
+supabase/schema.sql      Leaderboard table + storage bucket + RLS policies
 .github/workflows/deploy.yml   Auto-deploys to GitHub Pages on every push to main
 CNAME                    Custom domain for GitHub Pages
 ```
 
-## Leaderboard
+## Leaderboard setup (Supabase)
 
-The leaderboard is global out of the box — no account, API key, or setup step required.
-Scores are stored in a small public JSON bucket on [kvdb.io](https://kvdb.io), a free,
-keyless key-value store; every player's browser reads and writes the same bucket
-(`js/leaderboard.js`), so everyone sees the same ranked list. Players type their name on
-the setup screen (or on the match-end screen before submitting), with an optional profile
-photo.
+The leaderboard works out of the box with **no setup** — it just saves scores locally in
+each player's browser until you connect a real backend. Players type their name on the
+setup screen (or edit it again on the match-end screen before submitting). To make it a
+true global leaderboard shared by everyone:
 
-If the remote store can't be reached for any reason, the game falls back automatically to
-a per-browser local leaderboard so submitting a score never fails outright.
+1. Create a free project at [supabase.com](https://supabase.com).
+2. In the project, open **SQL Editor → New query**, paste the contents of
+   `supabase/schema.sql`, and run it. This creates the `leaderboard` table, a public
+   `avatars` storage bucket (1MB/image cap, images only), and Row Level Security policies
+   that allow anyone to **read** and **insert** but never update or delete other players'
+   rows.
+3. Open **Project Settings → API**, copy your **Project URL** and **anon public key**.
+4. Paste them into `js/supabase-config.js`:
+   ```js
+   export const SUPABASE_URL = 'https://xxxxxxxx.supabase.co';
+   export const SUPABASE_ANON_KEY = 'eyJ...';
+   ```
+5. Commit and push — the site redeploys automatically and the leaderboard goes global.
+
+The anon key is designed to be public (that's what "anon public key" means) — it only
+grants what the SQL policies allow, which is insert + read, nothing else.
 
 ## Hosting & custom domain
 
