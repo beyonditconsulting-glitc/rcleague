@@ -6,6 +6,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 import { buildArena } from './arena.js';
+import { mergeStatic, collectObjects } from './batch.js';
 import { buildCarMesh, updateCarFx, teamStyle } from './carModel.js';
 import { getCar, CARS, BRANDS } from './cars.js';
 import {
@@ -149,10 +150,13 @@ export class Match {
     this.overtime = false;
     this.overtimeElapsed = 0;
     this.keys = {};
-    this.prevSpace = false;
-    this.prevQ = false;
-    this.prevE = false;
-    this.prevR = false;
+    // Taps are latched on keydown and consumed by the next simulation step, so a
+    // quick press of Space/Q/E/R can never fall between two frames and get lost.
+    this.pressed = {};
+    this.aerialFocus = 0;        // 0..1 chase-cam tilt toward a ball in the air
+    this.pixelRatio = Math.min(window.devicePixelRatio || 1, 1.5);
+    this._frameTimeAvg = 1 / 60;
+    this._perfTimer = 0;
     this.cameraMode = 'chase';   // 'chase' | 'ball'
     this.ballCamBlend = 0;       // 0 = chase framing, 1 = ball-cam framing (smoothed)
     this.shake = 0;
@@ -166,7 +170,7 @@ export class Match {
 
   _initScene() {
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -193,7 +197,9 @@ export class Match {
 
     this._resize = () => {
       const w = window.innerWidth, h = window.innerHeight;
+      this.renderer.setPixelRatio(this.pixelRatio);
       this.renderer.setSize(w, h);
+      this.composer.setPixelRatio(this.pixelRatio);
       this.composer.setSize(w, h);
       this.camera.aspect = w / h;
       this.camera.updateProjectionMatrix();
@@ -226,9 +232,20 @@ export class Match {
     this.aiDriver = new AIDriver('orange', this.opts.difficulty);
     this.aiCarName = `${BRANDS[aiCarData.brand].name} ${aiCarData.model}`;
 
-    for (const g of [this.playerMesh, this.aiMesh]) {
-      g.traverse((o) => {
+    for (const built of [this.playerBuilt, this.aiBuilt]) {
+      built.group.traverse((o) => {
         if (o.isMesh && !o.material.isMeshBasicMaterial && !o.material.transparent) o.castShadow = true;
+      });
+      // bake the static body parts into one mesh per material (animated parts stay live)
+      const live = collectObjects([built.fx, built.wheels]);
+      mergeStatic(built.group, { keep: (o) => live.has(o) });
+      // tiny parts (bolts, clips, hub caps) add shadow draw calls but no visible shadow
+      built.group.updateMatrixWorld(true);
+      built.group.traverse((o) => {
+        if (!o.isMesh || !o.castShadow) return;
+        if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+        const s = o.getWorldScale(new THREE.Vector3());
+        if (o.geometry.boundingSphere.radius * Math.max(s.x, s.y, s.z) < 0.1) o.castShadow = false;
       });
     }
     this._prevSpeed = { player: 0, ai: 0 };
@@ -291,11 +308,12 @@ export class Match {
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
       if (e.repeat) { this.keys[e.code] = true; return; }
       this.keys[e.code] = true;
+      this.pressed[e.code] = true;
       if (e.code === 'KeyC') this.toggleBallCam();
       if (e.code === 'Escape') this.opts.onPauseRequest && this.opts.onPauseRequest();
     };
     this._onKeyUp = (e) => { this.keys[e.code] = false; };
-    this._onBlur = () => { this.keys = {}; };
+    this._onBlur = () => { this.keys = {}; this.pressed = {}; };
     window.addEventListener('keydown', this._onKeyDown);
     window.addEventListener('keyup', this._onKeyUp);
     window.addEventListener('blur', this._onBlur);
@@ -312,20 +330,12 @@ export class Match {
     let steer = (k['KeyD'] || k['ArrowRight'] ? 1 : 0) - (k['KeyA'] || k['ArrowLeft'] ? 1 : 0);
     if (this.opts.invertSteering) steer = -steer;
     const boost = !!(k['ShiftLeft'] || k['ShiftRight']);
-    const spaceNow = !!k['Space'];
-    const jumpPressed = spaceNow && !this.prevSpace;
-    this.prevSpace = spaceNow;
     const drift = !!(k['ControlLeft'] || k['ControlRight']);
-
-    const qNow = !!k['KeyQ'];
-    const turboPressed = qNow && !this.prevQ;
-    this.prevQ = qNow;
-    const eNow = !!k['KeyE'];
-    const smokePressed = eNow && !this.prevE;
-    this.prevE = eNow;
-    const rNow = !!k['KeyR'];
-    const oilPressed = rNow && !this.prevR;
-    this.prevR = rNow;
+    const take = (code) => { const p = !!this.pressed[code]; this.pressed[code] = false; return p; };
+    const jumpPressed = take('Space');
+    const turboPressed = take('KeyQ');
+    const smokePressed = take('KeyE');
+    const oilPressed = take('KeyR');
 
     return { throttle, steer, boost, jumpPressed, drift, turboPressed, smokePressed, oilPressed };
   }
@@ -443,6 +453,7 @@ export class Match {
       this._prePausePhase = this.phase;
       this.phase = 'paused';
       this.keys = {};
+      this.pressed = {};
     } else if (this.phase === 'paused') {
       this.phase = this._prePausePhase || 'playing';
       this.clock.getDelta(); // drop the paused interval
@@ -469,17 +480,41 @@ export class Match {
     this.clock.start();
     const loop = () => {
       this._raf = requestAnimationFrame(loop);
-      const dt = Math.min(this.clock.getDelta(), 0.05);
-      this._update(dt);
+      // Simulate in steps of at most 1/60s so the game runs at true speed even
+      // when rendering is slow (it used to slow-motion below 20 fps).
+      const frameDt = Math.min(this.clock.getDelta(), 0.1);
+      const steps = Math.min(6, Math.max(1, Math.ceil(frameDt * 60 - 1e-6)));
+      const dt = frameDt / steps;
+      for (let i = 0; i < steps; i++) {
+        this._lastStep = i === steps - 1;
+        this._update(dt);
+      }
+      this._adaptQuality(frameDt);
       this.composer.render();
     };
     loop();
+  }
+
+  // Drop render resolution a notch if the machine can't hold ~40fps, so play
+  // stays smooth on laptops/phones (never raises it again to avoid flip-flopping).
+  _adaptQuality(frameDt) {
+    if (this.phase !== 'playing' && this.phase !== 'kickoff') return;
+    this._frameTimeAvg += (frameDt - this._frameTimeAvg) * 0.05;
+    this._perfTimer += frameDt;
+    if (this._perfTimer < 2) return;
+    if (this._frameTimeAvg > 1 / 40 && this.pixelRatio > 0.75) {
+      this.pixelRatio = Math.max(0.75, +(this.pixelRatio - 0.25).toFixed(2));
+      this._resize();
+      this._perfTimer = 0;
+      this._frameTimeAvg = 1 / 60;
+    }
   }
 
   // ---------------------------------------------------------------- update
 
   _update(dt) {
     if (this.phase === 'paused' || this.phase === 'ended') return;
+    if (this.phase !== 'playing') this.pressed = {};
     this.time += dt;
     const bounds = this.arenaInfo.bounds;
     this.arenaInfo.update(dt);
@@ -752,8 +787,13 @@ export class Match {
   }
 
   _updateWheelsVisual(dt) {
+    // Real wheel rpm at speed is ~200 rad/s - several radians per rendered
+    // frame, which strobes (wheels look like they stutter or spin backwards).
+    // Cap the visual spin so each frame turns well under half a spoke gap.
+    const maxRate = Math.min(28, 0.5 / Math.max(this._frameTimeAvg || 1 / 60, 1 / 144));
     const applySpin = (wheels, ctrl) => {
-      const spin = (ctrl.speed / Math.max(ctrl.dims.wheelRadius, 0.01)) * dt;
+      const rate = ctrl.speed / Math.max(ctrl.dims.wheelRadius, 0.01);
+      const spin = Math.max(-maxRate, Math.min(maxRate, rate)) * dt;
       for (const key of ['fl', 'fr', 'rl', 'rr']) {
         const w = wheels[key];
         if (!w) continue;
@@ -784,6 +824,29 @@ export class Match {
     const liftBoost = ballNear * ballAbove;
     const chasePos = new THREE.Vector3(ctrl.pos.x - f.x * back, ctrl.pos.y + 2.6 + liftBoost * 0.35, ctrl.pos.z - f.z * back);
     const chaseLook = new THREE.Vector3(ctrl.pos.x + f.x * 6, ctrl.pos.y + 0.8 + liftBoost * 0.9, ctrl.pos.z + f.z * 6);
+
+    // Keep the ball in focus while it's in the air (and while you're airborne
+    // going for it): tilt the chase cam toward a raised ball that's ahead of you.
+    const toBx = ball.x - ctrl.pos.x, toBz = ball.z - ctrl.pos.z;
+    const bDist = Math.hypot(toBx, toBz) || 1;
+    const ahead = Math.max(0, (toBx * f.x + toBz * f.z) / bDist);
+    const ballHigh = Math.max(0, ball.y - ctrl.pos.y - 1.5);
+    let aerial = Math.min(1, ballHigh / 6) * ahead * Math.max(0, 1 - bDist / 45);
+    if (!ctrl.grounded && ctrl.demoTimer <= 0) aerial = Math.max(aerial, 0.7 * ahead * Math.max(0, 1 - bDist / 60));
+    this.aerialFocus += (aerial - this.aerialFocus) * Math.min(1, dt * 3);
+    if (this.aerialFocus > 0.001) {
+      // pull back and up a little, then tilt toward the ball...
+      chasePos.x -= f.x * this.aerialFocus * 2;
+      chasePos.z -= f.z * this.aerialFocus * 2;
+      chasePos.y += this.aerialFocus * 2;
+      chaseLook.lerp(this._tmpV.set(ball.x, ball.y, ball.z), this.aerialFocus * 0.55);
+      // ...but never so far that your own car drops out of the bottom of the frame
+      const lookH = Math.hypot(chaseLook.x - chasePos.x, chaseLook.z - chasePos.z) || 1;
+      const carH = Math.hypot(ctrl.pos.x - chasePos.x, ctrl.pos.z - chasePos.z) || 1;
+      const carPitch = Math.atan2(ctrl.pos.y - 0.2 - chasePos.y, carH);
+      const maxPitch = carPitch + THREE.MathUtils.degToRad(24);
+      if (Math.atan2(chaseLook.y - chasePos.y, lookH) > maxPitch) chaseLook.y = chasePos.y + Math.tan(maxPitch) * lookH;
+    }
 
     // --- ball cam (original framing): behind the car, away from the car/ball midpoint, looking at the ball
     const midX = (ctrl.pos.x + ball.x) / 2;
@@ -832,6 +895,7 @@ export class Match {
   }
 
   _pushHud() {
+    if (this._lastStep === false) return; // only once per rendered frame
     const p = this.playerCtrl;
     this.opts.onHud && this.opts.onHud({
       scoreBlue: this.scoreBlue,

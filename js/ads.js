@@ -132,6 +132,11 @@ function boardTexture(id, aspect, maxAniso) {
 // ---------------------------------------------------------------- builders
 
 const bezelMat = new THREE.MeshStandardMaterial({ color: 0x15171c, roughness: 0.5, metalness: 0.7 });
+const posterPaperMat = new THREE.MeshBasicMaterial({ color: 0xd9d4c8 });
+const posterShadowMat = new THREE.MeshBasicMaterial({ color: 0x1c140c }); // opaque: batches with the rest
+const pinMat = new THREE.MeshStandardMaterial({ color: 0xd0021b, roughness: 0.35, metalness: 0.2 });
+const grommetMat = new THREE.MeshStandardMaterial({ color: 0xc8ccd2, roughness: 0.3, metalness: 0.95 });
+const hookMat = new THREE.MeshStandardMaterial({ color: 0x2a2d33, roughness: 0.5, metalness: 0.8 });
 
 // A rotating LED board. Returns a controller with update(dt).
 function ledBoard(parent, { w, h, playlist, start = 0, edgeColor = null, maxAniso }) {
@@ -201,17 +206,16 @@ function ledBoard(parent, { w, h, playlist, start = 0, edgeColor = null, maxAnis
 // Printed poster pinned to the shop wall: paper margin, slight curl shadow, push pins.
 function poster(parent, id, { w, h, maxAniso }) {
   const g = new THREE.Group();
-  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(w * 1.06, h * 1.08), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35, depthWrite: false }));
+  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(w * 1.06, h * 1.08), posterShadowMat);
   shadow.position.set(0.8, -0.9, -0.4);
   g.add(shadow);
-  const paper = new THREE.Mesh(new THREE.PlaneGeometry(w * 1.04, h * 1.06), new THREE.MeshBasicMaterial({ color: 0xd9d4c8 }));
+  const paper = new THREE.Mesh(new THREE.PlaneGeometry(w * 1.04, h * 1.06), posterPaperMat);
   paper.position.z = 0.0;
   g.add(paper);
   const mat = new THREE.MeshBasicMaterial({ color: 0x0c0c0c, toneMapped: false });
   const art = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
   art.position.z = 0.35;
   g.add(art);
-  const pinMat = new THREE.MeshStandardMaterial({ color: 0xd0021b, roughness: 0.35, metalness: 0.2 });
   for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
     const pin = new THREE.Mesh(new THREE.SphereGeometry(0.9, 12, 8), pinMat);
     pin.position.set(sx * w * 0.5, sy * h * 0.51, 1.0);
@@ -235,9 +239,8 @@ function hangingFlag(parent, id, { w, h, maxAniso }) {
   const base = geo.attributes.position.array.slice();
   const mat = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.85, side: THREE.DoubleSide });
   const cloth = new THREE.Mesh(geo, mat);
+  cloth.userData.dynamic = true; // vertices animate every frame
   g.add(cloth);
-  const grommetMat = new THREE.MeshStandardMaterial({ color: 0xc8ccd2, roughness: 0.3, metalness: 0.95 });
-  const hookMat = new THREE.MeshStandardMaterial({ color: 0x2a2d33, roughness: 0.5, metalness: 0.8 });
   for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
     const gr = new THREE.Mesh(new THREE.TorusGeometry(1.1, 0.35, 8, 16), grommetMat);
     gr.position.set(sx * (w / 2 - 2.2), sy * (h / 2 - 2.2), 0.3);
