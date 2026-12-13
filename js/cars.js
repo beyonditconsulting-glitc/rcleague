@@ -4,7 +4,6 @@
 // not affiliated with or endorsed by Arrma, Losi, Kyosho or Traxxas.
 
 export const BRANDS = {
-  RCL: { name: 'RC League', accent: '#d0021b', trim: '#1846ff' },
   ARRMA: { name: 'Arrma', accent: '#ff3b1f', trim: '#161616' },
   LOSI: { name: 'Losi', accent: '#c8102e', trim: '#101010' },
   KYOSHO: { name: 'Kyosho', accent: '#0057b8', trim: '#f4f4f4' },
@@ -15,13 +14,6 @@ export const BRANDS = {
 // chassisType drives which procedural body shape carModel.js builds:
 // 'proPulse' | 'monsterTruck' | 'buggy' | 'truggy' | 'shortCourse' | 'stadiumTruck' | 'rockCrawler' | 'drag' | 'van'
 export const CARS = [
-  // ---------------- RC LEAGUE (house car) ----------------
-  // Wide-body 1/10 buggy/coupe hybrid built for car soccer: team-split candy
-  // livery, twin rocket thrusters, carbon wing, whip antenna and a roof crown.
-  { id: 'rcl-pro-pulse-13', brand: 'RCL', model: 'Pro-Pulse 13', chassisType: 'proPulse',
-    color: '#1846ff', scale: 1.15,
-    stats: { topSpeed: 8, acceleration: 8, handling: 8, boost: 9, armor: 7 } },
-
   // ---------------- ARRMA ----------------
   { id: 'arrma-kraton-8s', brand: 'ARRMA', model: 'Kraton 8S', chassisType: 'monsterTruck',
     color: '#1a1a1a', scale: 1.25,
