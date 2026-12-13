@@ -110,7 +110,7 @@ export const CARS = [
   // livery, twin rocket thrusters, carbon wing, whip antenna and a roof crown.
   { id: 'rcl-pro-pulse-13', brand: 'RCL', model: 'Pro-Pulse 13', chassisType: 'proPulse',
     color: '#1846ff', scale: 1.15,
-    stats: { topSpeed: 8, acceleration: 7, handling: 6, boost: 8, armor: 8 } },
+    stats: { topSpeed: 9, acceleration: 6, handling: 5, boost: 7, armor: 10 } }, // same driving feel as the original default car
 ];
 
 export function getCar(id) {

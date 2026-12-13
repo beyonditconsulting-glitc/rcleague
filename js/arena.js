@@ -3,6 +3,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { buildTireProp } from './carModel.js';
 import { homeSign } from './physics.js';
 import { buildAds } from './ads.js';
+import { mergeStatic } from './batch.js';
 
 // Arena dimensions (meters) — enclosed Rocket-League-style pitch.
 export const ARENA = {
@@ -706,6 +707,7 @@ export function buildArena(scene) {
       beam.position.y = 2;
       pad.add(beam);
     }
+    for (const o of [ring, core, orb, beam]) if (o) o.userData.dynamic = true; // animated: never batched
     pad.userData = {
       active: true, big, respawn: 0, amount: big ? 100 : 25,
       ring, ringMat, core, orb, beam, phase: Math.random() * 10,
@@ -797,6 +799,8 @@ export function buildArena(scene) {
   }
   group.add(props);
 
+  // one draw call per material for everything static (walls, props, frames, ad bezels...)
+  mergeStatic(group, { keep: (o) => o.userData.dynamic === true });
   scene.add(group);
 
   // --- lighting: warm shop key + cool fill, bright and saturated

@@ -1035,6 +1035,7 @@ function buildProPulse(car, brandInfo, team) {
   const wheels = {};
   const mount = (key, x, z, r, w) => {
     const wh = buildWheel(r, w, st.accent, 5);
+    wh.rotation.order = 'YXZ'; // steer (Y) first, then spin about the wheel's own axle (X): no wobble
     wh.position.set(x, r, z);
     group.add(wh);
     wheels[key] = wh;
@@ -1164,6 +1165,7 @@ export function buildCarMesh(car, brandInfo, opts = {}) {
 
   function mountWheel(key, x, z, radius) {
     const w = buildWheel(radius, cfg.wheelW, accent);
+    w.rotation.order = 'YXZ'; // steer (Y) first, then spin about the wheel's own axle (X): no wobble
     w.position.set(x, radius, z);
     group.add(w);
     wheels[key] = w;
