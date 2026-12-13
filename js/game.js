@@ -578,7 +578,6 @@ export class Match {
       if (hit && hit.power > 18) {
         this.hitSparks.setColors([0xffffff, TEAM_HEX[this.ball.lastTouch]]);
         this.hitSparks.burst(hit.point, Math.min(1.6, hit.power / 30));
-        if (hit === hitP) this.shake = Math.max(this.shake, Math.min(0.5, hit.power / 90));
       }
     }
     const demoedTeam = resolveCarCarCollision(this.playerCtrl, this.aiCtrl);
@@ -586,7 +585,6 @@ export class Match {
       const victim = demoedTeam === 'blue' ? this.playerCtrl : this.aiCtrl;
       this.demoBurst.setColors([0xff5522, 0xffc640, 0x333333, TEAM_HEX[demoedTeam]]);
       this.demoBurst.burst({ x: victim.pos.x, y: victim.pos.y + 0.6, z: victim.pos.z });
-      this.shake = Math.max(this.shake, 0.6);
     }
     if (demoedTeam === 'blue') this.playerCtrl.respawn(KICKOFF_SPAWNS.player);
     if (demoedTeam === 'orange') this.aiCtrl.respawn(KICKOFF_SPAWNS.ai);
@@ -779,30 +777,25 @@ export class Match {
     this.ballCamBlend += (wantBall - this.ballCamBlend) * Math.min(1, dt * 4);
 
     // --- chase cam (original framing, lifts toward a nearby aerial ball)
-    const back = 5.2 + (ctrl.supersonic ? 1.6 : 0);
+    const back = 6.5 + (ctrl.supersonic ? 2.2 : 0);
     const ballDist = Math.hypot(ball.x - ctrl.pos.x, ball.z - ctrl.pos.z);
     const ballNear = Math.max(0, 1 - ballDist / 13);
     const ballAbove = Math.max(0, Math.min(ball.y - ctrl.pos.y, 10));
     const liftBoost = ballNear * ballAbove;
-    const chasePos = new THREE.Vector3(ctrl.pos.x - f.x * back, ctrl.pos.y + 2.1 + liftBoost * 0.35, ctrl.pos.z - f.z * back);
+    const chasePos = new THREE.Vector3(ctrl.pos.x - f.x * back, ctrl.pos.y + 2.6 + liftBoost * 0.35, ctrl.pos.z - f.z * back);
     const chaseLook = new THREE.Vector3(ctrl.pos.x + f.x * 6, ctrl.pos.y + 0.8 + liftBoost * 0.9, ctrl.pos.z + f.z * 6);
 
-    // --- ball cam: sit behind the car on the line from the ball through the car
-    let dx = ctrl.pos.x - ball.x, dz = ctrl.pos.z - ball.z;
-    let dl = Math.hypot(dx, dz);
-    if (dl < 0.5) { dx = -f.x; dz = -f.z; dl = 1; }
-    dx /= dl; dz /= dl;
-    const bcBack = 6.2 + (ctrl.supersonic ? 1.2 : 0);
+    // --- ball cam (original framing): behind the car, away from the car/ball midpoint, looking at the ball
+    const midX = (ctrl.pos.x + ball.x) / 2;
+    const midZ = (ctrl.pos.z + ball.z) / 2;
+    const dirX = ctrl.pos.x - midX, dirZ = ctrl.pos.z - midZ;
+    const len = Math.hypot(dirX, dirZ) || 1;
     const ballCamPos = new THREE.Vector3(
-      ctrl.pos.x + dx * bcBack,
-      ctrl.pos.y + 2.4 + Math.min(6, Math.max(0, ball.y - 4) * 0.25),
-      ctrl.pos.z + dz * bcBack
+      ctrl.pos.x + (dirX / len) * 4,
+      ctrl.pos.y + 5,
+      ctrl.pos.z + (dirZ / len) * 4
     );
-    const ballCamLook = new THREE.Vector3(
-      THREE.MathUtils.lerp(ball.x, ctrl.pos.x, 0.25),
-      THREE.MathUtils.lerp(ball.y, ctrl.pos.y + 1, 0.3),
-      THREE.MathUtils.lerp(ball.z, ctrl.pos.z, 0.25)
-    );
+    const ballCamLook = new THREE.Vector3(ball.x, ball.y, ball.z);
 
     let desiredPos = chasePos.lerp(ballCamPos, this.ballCamBlend);
     let desiredLook = chaseLook.lerp(ballCamLook, this.ballCamBlend);
@@ -832,11 +825,8 @@ export class Match {
     }
     this.camera.lookAt(this.cameraLook);
 
-    // FOV widens under boost, more at supersonic, with a punch on boost engage
-    let targetFov = 72;
-    if (ctrl.boosting || ctrl.flying) targetFov = 79;
-    if (ctrl.supersonic) targetFov = 84;
-    if (ctrl.boostKickTimer > 0) targetFov += 4;
+    // original FOV: only widens at supersonic speed
+    const targetFov = ctrl.supersonic ? 82 : 72;
     this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 4);
     this.camera.updateProjectionMatrix();
   }
