@@ -1,7 +1,11 @@
 import { CARS } from './cars.js';
 
+// The original default car (the Pro-Pulse 13 is selectable in the garage).
+const DEFAULT_CAR_ID = 'arrma-kraton-8s';
+const FORCED_CAR_ID = 'rcl-pro-pulse-13';
+
 export const state = {
-  selectedCarId: CARS[0].id,
+  selectedCarId: DEFAULT_CAR_ID,
   playerName: '',
   difficulty: 'pro',
   matchLength: 300,
@@ -14,9 +18,10 @@ export function loadSavedPrefs() {
     const raw = localStorage.getItem('rcleague_prefs');
     if (raw) {
       const p = JSON.parse(raw);
-      // prefsVersion 2 introduced the Pro-Pulse 13 house car: move everyone onto
-      // it once so the overhauled vehicle is what they see; later picks stick.
-      if (p.selectedCarId && p.prefsVersion >= 2 && CARS.some(c => c.id === p.selectedCarId)) state.selectedCarId = p.selectedCarId;
+      // prefsVersion 2 forced everyone onto the Pro-Pulse 13; undo that once
+      // (back to the default car) while keeping every other saved choice.
+      const forced = p.prefsVersion === 2 && p.selectedCarId === FORCED_CAR_ID;
+      if (p.selectedCarId && !forced && CARS.some(c => c.id === p.selectedCarId)) state.selectedCarId = p.selectedCarId;
       if (p.playerName) state.playerName = p.playerName;
       if (typeof p.invertSteering === 'boolean') state.invertSteering = p.invertSteering;
       if ([120, 180, 300].includes(p.matchLength)) state.matchLength = p.matchLength;
@@ -27,7 +32,7 @@ export function loadSavedPrefs() {
 export function savePrefs() {
   try {
     localStorage.setItem('rcleague_prefs', JSON.stringify({
-      prefsVersion: 2,
+      prefsVersion: 3,
       selectedCarId: state.selectedCarId,
       matchLength: state.matchLength,
       playerName: state.playerName,
