@@ -7,6 +7,14 @@ export const BALL_RADIUS = 1.3;
 function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
 function lerp(a, b, t) { return a + (b - a) * t; }
 
+// Single source of truth for which net each team attacks. Blue spawns at +Z
+// facing -Z and attacks the -Z net (defending +Z); orange is the mirror image.
+// Physics, goal detection, AI and the arena all read from here so they can
+// never disagree again (the AI used to defend the wrong net, which produced a
+// stream of own goals that looked like rounds ending for no reason).
+export function attackSign(team) { return team === 'blue' ? -1 : 1; }
+export function homeSign(team) { return -attackSign(team); }
+
 export class CarController {
   constructor(car, dims, team, spawn) {
     this.car = car;
@@ -33,6 +41,11 @@ export class CarController {
     this.demoTimer = 0;        // >0 while destroyed/respawning
     this.supersonic = false;
     this.lastHitTime = -10;
+    this.ballHitCooldown = 0;  // brief lockout so one touch = one impulse
+    this.boostKickTimer = 0;   // >0 right after boost engages (forward impulse + FX)
+    this.dodgeTimer = 0;       // >0 right after a directional dodge (stronger ball hits)
+    this._wasBoosting = false;
+    this._wasGrounded = true;
 
     // Special abilities: cooldown-gated, independent of the Shift boost meter.
     this.turboCooldown = 0;
@@ -87,6 +100,11 @@ export class CarController {
     this.flying = false;
     this.flyPitch = 0;
     this.demoTimer = 0;
+    this.boostKickTimer = 0;
+    this.dodgeTimer = 0;
+    this.ballHitCooldown = 0;
+    this._wasBoosting = false;
+    this._wasGrounded = true;
   }
 
   update(dt, input, bounds) {
@@ -98,6 +116,11 @@ export class CarController {
     const onGroundNow = this.pos.y <= this.dims.wheelRadius + 0.01 && this.vel.y <= 0.001;
     this.grounded = onGroundNow;
     if (this.grounded) {
+      // Landing: carry the airborne momentum (dodges, flight) into ground speed
+      // instead of snapping back to whatever speed we had at take-off.
+      if (!this._wasGrounded) {
+        this.speed = this.vel.x * f.x + this.vel.z * f.z;
+      }
       this.pos.y = this.dims.wheelRadius;
       this.vel.y = 0;
       this.jumpsUsed = 0;
@@ -117,6 +140,9 @@ export class CarController {
     this.turboFlashTimer = Math.max(0, this.turboFlashTimer - dt);
     this.turboBurstTimer = Math.max(0, this.turboBurstTimer - dt);
     this.slowTimer = Math.max(0, this.slowTimer - dt);
+    this.ballHitCooldown = Math.max(0, this.ballHitCooldown - dt);
+    this.boostKickTimer = Math.max(0, this.boostKickTimer - dt);
+    this.dodgeTimer = Math.max(0, this.dodgeTimer - dt);
 
     if (input.turboPressed && this.turboCooldown <= 0 && this.grounded) {
       this.turboCooldown = this.turboCooldownMax;
@@ -141,6 +167,12 @@ export class CarController {
       } else {
         let throttle = input.throttle;
         if (this.boosting && throttle <= 0) throttle = 1;
+
+        // Boost engage: instant forward velocity impulse (the thrusters "kick").
+        if (this.boosting && !this._wasBoosting) {
+          this.speed = Math.max(this.speed, 0) + 3.5;
+          this.boostKickTimer = 0.3;
+        }
 
         if (throttle !== 0) {
           this.speed += throttle * accelNow * dt;
@@ -192,18 +224,37 @@ export class CarController {
       }
     }
 
-    // Jump / flip (double jump like RL): a second jump mid-air triggers a timed
-    // front/back flip (or a side flip if steering hard) instead of a raw pitch nudge.
+    // Jump / dodge (double jump like RL): the second jump mid-air is a dodge.
+    // With a direction held it flips that way AND fires a directional velocity
+    // impulse (front flip = forward burst, side flip = lateral burst, back flip =
+    // backward burst). With no direction it's a neutral front flip that just
+    // adds a little height, as before.
     if (input.jumpPressed && this.jumpsUsed < 2 && this.demoTimer <= 0) {
       if (this.jumpsUsed === 0) {
         this.vel.y = 9.5;
         this.grounded = false;
       } else {
-        this.vel.y = Math.max(this.vel.y, 7.5);
+        const dirF = input.throttle || 0;
+        const dirS = input.steer || 0;
+        const hasDir = Math.abs(dirF) > 0.1 || Math.abs(dirS) > 0.1;
         this.flipActive = true;
         this.flipElapsed = 0;
-        this.flipAxis = Math.abs(input.steer) > 0.5 ? 'roll' : 'pitch';
-        this.flipDir = this.flipAxis === 'roll' ? (input.steer >= 0 ? 1 : -1) : ((-input.throttle) || -1);
+        this.flipAxis = Math.abs(dirS) > Math.abs(dirF) ? 'roll' : 'pitch';
+        // Visual rotation signs: +pitch rolls the roof toward the nose (front
+        // flip); -roll rolls the roof toward local +X, the side positive steer
+        // swings toward.
+        this.flipDir = this.flipAxis === 'roll' ? (dirS >= 0 ? -1 : 1) : (dirF < 0 ? -1 : 1);
+        if (hasDir) {
+          // side vector = d(forward)/d(yaw): the direction positive steer turns toward
+          const sx = Math.cos(this.yaw), sz = -Math.sin(this.yaw);
+          const DODGE_FWD = 10, DODGE_SIDE = 8.5;
+          this.vel.x += f.x * dirF * DODGE_FWD + sx * dirS * DODGE_SIDE;
+          this.vel.z += f.z * dirF * DODGE_FWD + sz * dirS * DODGE_SIDE;
+          this.vel.y = Math.max(this.vel.y, 3); // dodges flatten the arc like RL
+          this.dodgeTimer = 0.45;
+        } else {
+          this.vel.y = Math.max(this.vel.y, 7.5);
+        }
       }
       this.jumpsUsed++;
     }
@@ -232,14 +283,30 @@ export class CarController {
       if (this.vel.y > 0) this.vel.y = 0;
     }
 
-    // Arena wall containment (simple box clamp with bounce-back)
+    // Arena wall containment (box clamp with bounce-back). Cars can only roll
+    // past the goal line through the goal mouth - previously they could clip
+    // 4m through the solid back wall anywhere along it.
     const margin = this.dims.halfWidth;
     const maxX = bounds.halfX - margin;
-    const maxZ = bounds.halfZ + 4 - margin; // allow slight overshoot into goal mouth area
     if (this.pos.x > maxX) { this.pos.x = maxX; this.vel.x *= -0.2; }
     if (this.pos.x < -maxX) { this.pos.x = -maxX; this.vel.x *= -0.2; }
-    if (this.pos.z > maxZ) { this.pos.z = maxZ; this.vel.z *= -0.2; }
-    if (this.pos.z < -maxZ) { this.pos.z = -maxZ; this.vel.z *= -0.2; }
+    const gHalf = bounds.goalHalfWidth || 10;
+    const gDepth = bounds.goalDepth || 5;
+    const gHeight = bounds.goalHeight || 8;
+    const insideGoal = Math.abs(this.pos.z) > bounds.halfZ - margin * 0.5;
+    if (insideGoal && Math.abs(this.pos.x) < gHalf) {
+      const gx = gHalf - margin;
+      if (this.pos.x > gx) { this.pos.x = gx; this.vel.x *= -0.2; }
+      if (this.pos.x < -gx) { this.pos.x = -gx; this.vel.x *= -0.2; }
+      if (this.pos.y > gHeight - 0.4) { this.pos.y = gHeight - 0.4; if (this.vel.y > 0) this.vel.y = 0; }
+    }
+    const inMouth = Math.abs(this.pos.x) < gHalf - margin * 0.5 && this.pos.y < gHeight;
+    const maxZ = inMouth ? bounds.halfZ + gDepth - margin : bounds.halfZ - margin;
+    if (this.pos.z > maxZ) { this.pos.z = maxZ; this.vel.z *= -0.2; if (this.grounded) this.speed *= -0.2; }
+    if (this.pos.z < -maxZ) { this.pos.z = -maxZ; this.vel.z *= -0.2; if (this.grounded) this.speed *= -0.2; }
+
+    this._wasBoosting = this.boosting;
+    this._wasGrounded = this.pos.y <= this.dims.wheelRadius + 0.01 && this.vel.y <= 0.001;
 
     this.supersonic = (this.boosting && Math.abs(this.speed) > this.maxSpeed * 0.9) || this.turboFlashTimer > 0 || this.flying;
   }
@@ -250,80 +317,125 @@ export class BallState {
     this.pos = { x: spawn.x, y: spawn.y, z: spawn.z };
     this.vel = { x: 0, y: 0, z: 0 };
     this.spin = { x: 0, y: 0, z: 0 };
+    this.lastTouch = null;     // team that touched it last ('blue' | 'orange')
+    this.bounced = false;      // true on any hard surface impact this step (FX hook)
   }
 
   reset(spawn) {
     this.pos = { x: spawn.x, y: spawn.y, z: spawn.z };
     this.vel = { x: 0, y: 0, z: 0 };
+    this.spin = { x: 0, y: 0, z: 0 };
+    this.lastTouch = null;
   }
 
   update(dt, bounds, arenaInfo) {
+    const prevZ = this.pos.z;
+    this.bounced = false;
     this.vel.y -= GRAVITY * 0.85 * dt;
+
+    // speed cap keeps a boosted dodge + splitter hit from tunnelling the walls
+    const sp = Math.hypot(this.vel.x, this.vel.y, this.vel.z);
+    const MAX_BALL_SPEED = 62;
+    if (sp > MAX_BALL_SPEED) {
+      const k = MAX_BALL_SPEED / sp;
+      this.vel.x *= k; this.vel.y *= k; this.vel.z *= k;
+    }
+
     this.pos.x += this.vel.x * dt;
     this.pos.y += this.vel.y * dt;
     this.pos.z += this.vel.z * dt;
 
     const r = BALL_RADIUS;
-    const restitution = 0.62;
-    const friction = 0.985;
+    // High-bounce miniature ball: lively floor bounces, slightly softer walls.
+    const floorRestitution = 0.78;
+    const wallRestitution = 0.72;
+    const netRestitution = 0.3; // nets swallow the ball
 
     if (this.pos.y <= r) {
       this.pos.y = r;
-      if (this.vel.y < 0) this.vel.y = -this.vel.y * restitution;
-      this.vel.x *= friction;
-      this.vel.z *= friction;
+      if (this.vel.y < 0) {
+        if (this.vel.y < -2) this.bounced = true;
+        this.vel.y = -this.vel.y * floorRestitution;
+        if (this.vel.y < 0.6) this.vel.y = 0; // settle instead of micro-bouncing forever
+      }
+      // rolling resistance (frame-rate independent)
+      const roll = Math.pow(0.55, dt);
+      this.vel.x *= roll;
+      this.vel.z *= roll;
     }
     if (this.pos.y > bounds.height - r) {
       this.pos.y = bounds.height - r;
-      if (this.vel.y > 0) this.vel.y = -this.vel.y * restitution;
+      if (this.vel.y > 0) { this.vel.y = -this.vel.y * wallRestitution; this.bounced = true; }
     }
-
-    const inGoalMouthX = Math.abs(this.pos.x) < arenaInfo.goalHalfWidth - r;
-    const nearBackWall = Math.abs(this.pos.z) > bounds.halfZ - r;
-    const insideGoalDepth = Math.abs(this.pos.z) < bounds.halfZ + 5 - r;
 
     const maxX = bounds.halfX - r;
-    if (!(inGoalMouthX && insideGoalDepth)) {
-      if (this.pos.x > maxX) { this.pos.x = maxX; this.vel.x = -this.vel.x * restitution; }
-      if (this.pos.x < -maxX) { this.pos.x = -maxX; this.vel.x = -this.vel.x * restitution; }
+    if (this.pos.x > maxX) { this.pos.x = maxX; this.vel.x = -Math.abs(this.vel.x) * wallRestitution; this.bounced = true; }
+    if (this.pos.x < -maxX) { this.pos.x = -maxX; this.vel.x = Math.abs(this.vel.x) * wallRestitution; this.bounced = true; }
+
+    // Back walls with a real goal mouth. The ball may only cross the goal-line
+    // plane through the opening (under the crossbar, between the posts). Before
+    // this fix the whole strip above the goal was open too, so a high ball could
+    // sail through the solid wall, drop inside the net and count as a goal.
+    const goalHalf = arenaInfo.goalHalfWidth;
+    const goalH = arenaInfo.goalHeight;
+    const goalDepth = arenaInfo.goalDepth || ARENA_GOAL_DEPTH_FALLBACK;
+    const lineZ = bounds.halfZ - r;
+    if (Math.abs(this.pos.z) > lineZ) {
+      const s = Math.sign(this.pos.z);
+      const wasInside = Math.abs(prevZ) > lineZ;
+      const canEnter = Math.abs(this.pos.x) < goalHalf - r * 0.5 && this.pos.y < goalH - r * 0.5;
+      if (wasInside || canEnter) {
+        // inside the goal box: back net, side nets and roof net
+        const backZ = bounds.halfZ + goalDepth - r;
+        if (Math.abs(this.pos.z) > backZ) { this.pos.z = s * backZ; this.vel.z = -this.vel.z * netRestitution; }
+        const gx = goalHalf - r;
+        if (this.pos.x > gx) { this.pos.x = gx; this.vel.x = -Math.abs(this.vel.x) * netRestitution; }
+        if (this.pos.x < -gx) { this.pos.x = -gx; this.vel.x = Math.abs(this.vel.x) * netRestitution; }
+        const gy = goalH - r;
+        if (this.pos.y > gy) { this.pos.y = gy; this.vel.y = -Math.abs(this.vel.y) * netRestitution; }
+      } else {
+        this.pos.z = s * lineZ;
+        this.vel.z = -s * Math.abs(this.vel.z) * wallRestitution;
+        this.bounced = true;
+      }
     }
 
-    const maxZ = bounds.halfZ - r;
-    if (!(inGoalMouthX)) {
-      if (this.pos.z > maxZ) { this.pos.z = maxZ; this.vel.z = -this.vel.z * restitution; }
-      if (this.pos.z < -maxZ) { this.pos.z = -maxZ; this.vel.z = -this.vel.z * restitution; }
-    } else {
-      const backLimit = bounds.halfZ + ARENA_GOAL_DEPTH_FALLBACK - r;
-      if (this.pos.z > backLimit) { this.pos.z = backLimit; this.vel.z = -this.vel.z * restitution; }
-      if (this.pos.z < -backLimit) { this.pos.z = -backLimit; this.vel.z = -this.vel.z * restitution; }
-    }
+    // air drag (frame-rate independent)
+    const drag = Math.pow(0.94, dt);
+    this.vel.x *= drag;
+    this.vel.z *= drag;
 
-    // air drag
-    this.vel.x *= 0.999;
-    this.vel.z *= 0.999;
+    // angular velocity for the rolling visual
+    this.spin.x = this.vel.z / r;
+    this.spin.z = -this.vel.x / r;
   }
 }
 const ARENA_GOAL_DEPTH_FALLBACK = 5;
 
+// Returns the team that SCORED, or null. A goal needs the whole ball over the line.
 export function detectGoal(ball, arenaInfo, bounds) {
   if (Math.abs(ball.pos.x) > arenaInfo.goalHalfWidth) return null;
   if (ball.pos.y > arenaInfo.goalHeight) return null;
-  // Blue spawns at +Z and attacks toward -Z (the "blue" net); orange spawns at
-  // -Z and attacks toward +Z (the "orange" net) - each team scores by driving
-  // the ball into the net that matches its own attacking direction.
-  if (ball.pos.z > bounds.halfZ + 1.0) return 'orange';  // ball went into +Z (orange) net => orange team scores
-  if (ball.pos.z < -(bounds.halfZ + 1.0)) return 'blue'; // ball went into -Z (blue) net => blue team scores
+  const line = bounds.halfZ + BALL_RADIUS * 0.9;
+  // Whichever team attacks the net the ball is in scores.
+  if (ball.pos.z > line) return attackSign('blue') > 0 ? 'blue' : 'orange';
+  if (ball.pos.z < -line) return attackSign('blue') < 0 ? 'blue' : 'orange';
   return null;
 }
 
+// Car-vs-ball contact. The car is a sphere centred a little above its chassis.
+// Momentum transfer is driven by the closing speed along the contact normal plus
+// a share of the car's own velocity, scaled up when the ball meets the front
+// impact splitter (dead-ahead hits) and during a dodge. Returns hit info or null.
 export function resolveCarBallCollision(carCtrl, dims, ball) {
+  if (carCtrl.demoTimer > 0) return null;
   const dx = ball.pos.x - carCtrl.pos.x;
   const dy = (ball.pos.y) - (carCtrl.pos.y + dims.height * 0.3);
   const dz = ball.pos.z - carCtrl.pos.z;
   const carRadius = Math.max(dims.halfLength, dims.halfWidth) * 0.95;
   const minDist = carRadius + BALL_RADIUS;
   const distSq = dx * dx + dy * dy + dz * dz;
-  if (distSq >= minDist * minDist || distSq < 0.0001) return false;
+  if (distSq >= minDist * minDist || distSq < 0.0001) return null;
 
   const dist = Math.sqrt(distSq);
   const nx = dx / dist, ny = dy / dist, nz = dz / dist;
@@ -332,15 +444,41 @@ export function resolveCarBallCollision(carCtrl, dims, ball) {
   ball.pos.x += nx * overlap;
   ball.pos.y += ny * overlap * 0.6;
   ball.pos.z += nz * overlap;
+  if (ball.pos.y < BALL_RADIUS) ball.pos.y = BALL_RADIUS;
 
+  // still in contact from the previous touch: separation only
+  if (carCtrl.ballHitCooldown > 0) return null;
+  carCtrl.ballHitCooldown = 0.09;
+
+  const f = carCtrl.forward;
+  const hLen = Math.hypot(nx, nz) || 1;
+  const frontness = clamp((nx * f.x + nz * f.z) / hLen, 0, 1); // 1 = square on the splitter
   const carSpeed = Math.hypot(carCtrl.vel.x, carCtrl.vel.z);
-  const hitPower = 10 + carSpeed * 1.4 + (carCtrl.boosting ? 9 : 0) + carCtrl.armor * 0.4;
+  const closing = Math.max(0,
+    (carCtrl.vel.x - ball.vel.x) * nx +
+    (carCtrl.vel.y - ball.vel.y) * ny +
+    (carCtrl.vel.z - ball.vel.z) * nz);
 
-  ball.vel.x = ball.vel.x * 0.3 + nx * hitPower;
-  ball.vel.y = ball.vel.y * 0.3 + Math.max(ny, 0.15) * hitPower * 0.8 + 2;
-  ball.vel.z = ball.vel.z * 0.3 + nz * hitPower;
+  const splitter = 1 + frontness * 0.35;
+  const dodge = (carCtrl.flipActive || carCtrl.dodgeTimer > 0) ? 1.35 : 1;
+  const hitPower = (7 + closing * 1.05 + (carCtrl.boosting ? 6 : 0) + carCtrl.armor * 0.35) * splitter * dodge;
+  const carry = 0.45 * frontness; // share of the car's own velocity handed to the ball
 
-  return true;
+  ball.vel.x = ball.vel.x * 0.25 + nx * hitPower + carCtrl.vel.x * carry;
+  ball.vel.y = ball.vel.y * 0.25 + Math.max(ny, 0.12) * hitPower * 0.8 + 2
+    + frontness * carSpeed * 0.12 + Math.max(0, carCtrl.vel.y) * 0.5;
+  ball.vel.z = ball.vel.z * 0.25 + nz * hitPower + carCtrl.vel.z * carry;
+
+  ball.lastTouch = carCtrl.team;
+  return {
+    power: hitPower,
+    frontness,
+    point: {
+      x: carCtrl.pos.x + nx * carRadius,
+      y: carCtrl.pos.y + dims.height * 0.3 + ny * carRadius,
+      z: carCtrl.pos.z + nz * carRadius,
+    },
+  };
 }
 
 export function resolveCarCarCollision(a, b) {

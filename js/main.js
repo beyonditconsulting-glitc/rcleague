@@ -24,6 +24,41 @@ function fmtClock(seconds) {
   return `${m}:${r.toString().padStart(2, '0')}`;
 }
 
+// Big centre banner (kickoff countdown, goals, overtime, full time).
+let bannerTimer = null;
+function showBanner(title, sub, cls, ms) {
+  const banner = document.getElementById('goal-banner');
+  document.getElementById('goal-title').textContent = title;
+  document.getElementById('goal-sub').innerHTML = sub || '';
+  banner.className = `goal-banner ${cls || ''}`;
+  // restart the pop-in animation
+  void banner.offsetWidth;
+  banner.classList.add('show');
+  clearTimeout(bannerTimer);
+  if (ms) bannerTimer = setTimeout(() => banner.classList.add('hidden'), ms);
+}
+function hideBanner() {
+  clearTimeout(bannerTimer);
+  document.getElementById('goal-banner').classList.add('hidden');
+}
+
+function scoreLine(blue, orange) {
+  return `<span class="t-blue">BLUE ${blue}</span> <span class="dash">–</span> <span class="t-orange">${orange} ORANGE</span>`;
+}
+function leadText(blue, orange) {
+  if (blue > orange) return `You lead by ${blue - orange}`;
+  if (orange > blue) return `Opponent leads by ${orange - blue}`;
+  return 'All square';
+}
+
+function pulseScore(team) {
+  const el = document.querySelector(`.score-pill.team-${team}`);
+  if (!el) return;
+  el.classList.remove('pulse');
+  void el.offsetWidth;
+  el.classList.add('pulse');
+}
+
 function setAbilityIcon(name, charge) {
   const pct = Math.max(0, Math.min(1, charge));
   const fill = document.getElementById(`ability-${name}-fill`);
@@ -42,6 +77,7 @@ document.getElementById('btn-play').addEventListener('click', () => {
   refreshSetupCarName();
   document.getElementById('setup-player-name').value = state.playerName || '';
   document.getElementById('setup-invert-steering').checked = state.invertSteering;
+  document.getElementById('setup-length').value = String(state.matchLength);
   showScreen('screen-setup');
 });
 document.getElementById('btn-garage').addEventListener('click', () => {
@@ -87,6 +123,7 @@ document.getElementById('btn-setup-start').addEventListener('click', () => {
 // ---- Pause ----
 document.getElementById('btn-pause').addEventListener('click', () => requestPause());
 document.getElementById('btn-resume').addEventListener('click', () => {
+  if (!currentMatch) return;
   currentMatch.setPaused(false);
   for (const s of screens) document.getElementById(s).classList.add('hidden');
   document.getElementById('hud').classList.remove('hidden');
@@ -98,7 +135,7 @@ document.getElementById('btn-quit-match').addEventListener('click', () => {
 });
 
 function requestPause() {
-  if (!currentMatch) return;
+  if (!currentMatch || currentMatch.phase === 'ended') return;
   currentMatch.setPaused(true);
   document.getElementById('hud').classList.add('hidden');
   showScreen('screen-pause');
@@ -109,6 +146,10 @@ function startMatch() {
   document.getElementById('hud').classList.remove('hidden');
   document.getElementById('score-blue').textContent = '0';
   document.getElementById('score-orange').textContent = '0';
+  hideBanner();
+  const camTag = document.getElementById('cam-tag');
+  camTag.innerHTML = 'CAR CAM <kbd>C</kbd>';
+  camTag.classList.remove('on');
 
   if (currentMatch) currentMatch.dispose();
   const canvas = document.getElementById('game-canvas');
@@ -120,7 +161,17 @@ function startMatch() {
     onHud: (d) => {
       document.getElementById('score-blue').textContent = d.scoreBlue;
       document.getElementById('score-orange').textContent = d.scoreOrange;
-      document.getElementById('hud-clock').textContent = fmtClock(d.timeRemaining);
+      const clock = document.getElementById('hud-clock');
+      if (d.overtime) {
+        clock.textContent = `+${fmtClock(d.overtimeElapsed)}`;
+        document.getElementById('hud-clock-sub').textContent = 'OVERTIME · NEXT GOAL WINS';
+      } else {
+        clock.textContent = fmtClock(d.timeRemaining);
+        document.getElementById('hud-clock-sub').textContent = '';
+      }
+      clock.classList.toggle('overtime', !!d.overtime);
+      clock.classList.toggle('warning', !d.overtime && d.timeRemaining <= 30);
+      document.getElementById('boost-fill').classList.toggle('active', !!d.boosting);
       document.getElementById('boost-fill').style.width = `${d.boost}%`;
       document.getElementById('boost-label').textContent = Math.round(d.boost);
       document.getElementById('speed-readout').innerHTML = `${d.speedMph} <small>mph</small>`;
@@ -129,22 +180,52 @@ function startMatch() {
       setAbilityIcon('oil', d.oilCharge);
       document.getElementById('smoke-overlay').classList.toggle('active', !!d.smokeFog);
     },
-    onKickoff: () => {
+    onKickoff: (first) => {
+      hideBanner();
       const banner = document.getElementById('kickoff-banner');
-      banner.textContent = 'KICK OFF!';
-      banner.classList.remove('hidden');
+      banner.innerHTML = first
+        ? '<span class="ko-label">KICKOFF</span><span class="ko-hint">Score in the <b class="t-orange">orange</b> net · defend <b class="t-blue">blue</b></span>'
+        : '<span class="ko-label">KICKOFF</span>';
+      banner.className = 'kickoff-banner';
+    },
+    onKickoffTick: (n) => {
+      const banner = document.getElementById('kickoff-banner');
+      const hint = banner.querySelector('.ko-hint');
+      banner.innerHTML = `<span class="ko-count">${n}</span>${hint ? hint.outerHTML : ''}`;
+      banner.className = 'kickoff-banner';
+      void banner.offsetWidth;
+      banner.classList.add('tick');
     },
     onKickoffGo: () => {
-      document.getElementById('kickoff-banner').classList.add('hidden');
+      const banner = document.getElementById('kickoff-banner');
+      banner.innerHTML = '<span class="ko-count go">GO!</span>';
+      banner.className = 'kickoff-banner tick';
+      setTimeout(() => banner.classList.add('hidden'), 700);
     },
-    onGoal: (scorer) => {
-      const banner = document.getElementById('goal-banner');
-      banner.textContent = 'GOAL!';
-      banner.style.color = scorer === 'blue' ? 'var(--blue)' : 'var(--orange)';
-      banner.classList.remove('hidden');
-      setTimeout(() => banner.classList.add('hidden'), 2200);
+    onGoal: (scorer, blue, orange, info = {}) => {
+      pulseScore(scorer);
+      let title;
+      if (info.ownGoal) title = scorer === 'blue' ? 'OWN GOAL BY CPU!' : 'OWN GOAL!';
+      else title = scorer === 'blue' ? 'YOU SCORED!' : 'OPPONENT SCORED';
+      const sub = info.matchOver
+        ? `${scoreLine(blue, orange)}<br><span class="lead">${scorer === 'blue' ? 'Overtime winner!' : 'Overtime decider'}</span>`
+        : `${scoreLine(blue, orange)}<br><span class="lead">${leadText(blue, orange)} · resetting for kickoff…</span>`;
+      showBanner(title, sub, scorer === 'blue' ? 'win' : 'lose', 3500);
+    },
+    onOvertime: () => {
+      showBanner('OVERTIME', 'Tied at 0:00 — <b>next goal wins</b>', 'neutral', 2600);
+    },
+    onFullTime: (r) => {
+      const won = r.playerScore > r.aiScore;
+      showBanner(won ? 'FULL TIME — YOU WIN!' : 'FULL TIME — YOU LOSE', scoreLine(r.playerScore, r.aiScore), won ? 'win' : 'lose', 0);
+    },
+    onCameraMode: (mode) => {
+      const tag = document.getElementById('cam-tag');
+      tag.innerHTML = `${mode === 'ball' ? 'BALL CAM' : 'CAR CAM'} <kbd>C</kbd>`;
+      tag.classList.toggle('on', mode === 'ball');
     },
     onMatchEnd: (result) => {
+      hideBanner();
       document.getElementById('hud').classList.add('hidden');
       showMatchEnd(result);
     },
@@ -159,11 +240,17 @@ function showMatchEnd(result) {
   state.lastResult = { ...result, carId: car.id, playerName: state.playerName };
 
   const title = document.getElementById('end-title');
-  if (result.playerScore > result.aiScore) title.textContent = 'Victory!';
-  else if (result.playerScore < result.aiScore) title.textContent = 'Defeat';
+  const won = result.playerScore > result.aiScore;
+  const lost = result.playerScore < result.aiScore;
+  if (won) title.textContent = 'Victory!';
+  else if (lost) title.textContent = 'Defeat';
   else title.textContent = 'Draw';
+  title.className = won ? 't-blue' : lost ? 't-orange' : '';
 
-  document.getElementById('end-score').textContent = `${result.playerScore} — ${result.aiScore}`;
+  document.getElementById('end-score').innerHTML = scoreLine(result.playerScore, result.aiScore);
+  const verdict = won ? 'You beat' : lost ? 'You lost to' : 'You drew with';
+  document.getElementById('end-detail').textContent =
+    `${verdict} the ${result.opponentCar || 'CPU'}${result.overtime ? ' in overtime' : ''}.`;
   document.getElementById('end-status').textContent = '';
   document.getElementById('end-name-input').value = state.playerName || '';
   pendingPhotoFile = null;
