@@ -48,16 +48,17 @@
       <div><kbd>W</kbd> / <kbd>&uarr;</kbd><span>Throttle</span></div>
       <div><kbd>S</kbd> / <kbd>&darr;</kbd><span>Reverse / Brake</span></div>
       <div><kbd>A</kbd><kbd>D</kbd> / <kbd>&larr;</kbd><kbd>&rarr;</kbd><span>Steer</span></div>
-      <div><kbd>Shift</kbd><span>Boost — hold it in the air to fly</span></div>
-      <div><kbd>Space</kbd><span>Jump (tap twice for a flip)</span></div>
+      <div><kbd>Shift</kbd><span>Boost — instant kick + thrusters; hold it in the air to fly</span></div>
+      <div><kbd>Space</kbd><span>Jump</span></div>
+      <div><kbd>Space</kbd><kbd>Space</kbd><span>Second jump in the air = dodge. Hold a direction (W/A/S/D) to flip that way with a speed burst; no direction = front flip</span></div>
       <div><kbd>Ctrl</kbd><span>Drift / handbrake</span></div>
-      <div><kbd>C</kbd><span>Switch camera</span></div>
+      <div><kbd>C</kbd><span>Ball Cam on/off (camera keeps the ball in frame)</span></div>
       <div><kbd>Esc</kbd><span>Pause</span></div>
       <div><kbd>Q</kbd><span>Turbo Boost — instant speed burst (cooldown)</span></div>
       <div><kbd>E</kbd><span>Smoke Screen — drops a cloud that slows and blinds cars inside it</span></div>
       <div><kbd>R</kbd><span>Oil Slick — drops a hazard that spins out the next car to cross it</span></div>
     </div>
-    <p class="howto-note">Drive into the boost pads scattered around the pitch to refill your meter. Full pads (glowing, corner pads) refill 100%, small pads refill 25%. Smash the ball into the glowing net at the far end — defend your own glowing net at the near end. Hit opposing cars at high speed while boosting to demolish them and send them back to their net. Turbo, Smoke and Oil Slick each recharge on their own cooldown — watch the icons above the speedometer.</p>
+    <p class="howto-note">You are <strong class="t-blue">BLUE</strong>. Score in the <strong class="t-orange">orange net</strong> at the far end and defend your own <strong class="t-blue">blue net</strong> behind you. After every goal the scorer is announced and both cars reset for a 3-2-1 kickoff. The match lasts until the clock hits 0:00 — if it's tied, sudden-death overtime decides it. Drive over boost pads to refill your meter (big pads with floating orbs refill 100%, small hex pads 25%); boost also trickles back on its own. Hit opposing cars at high speed while boosting to demolish them. Hitting the ball square with your front splitter or mid-dodge sends it much harder. Turbo, Smoke and Oil Slick recharge on their own cooldowns.</p>
     <button class="btn" id="btn-howto-back">Back</button>
   </div>
 </section>
@@ -107,8 +108,8 @@
       <span>Match length</span>
       <select id="setup-length">
         <option value="120">2 minutes</option>
-        <option value="180" selected>3 minutes</option>
-        <option value="300">5 minutes</option>
+        <option value="180">3 minutes</option>
+        <option value="300" selected>5 minutes</option>
       </select>
     </div>
     <div class="setup-row">
@@ -123,9 +124,11 @@
       <div><kbd>W</kbd>/<kbd>&uarr;</kbd> Throttle</div>
       <div><kbd>S</kbd>/<kbd>&darr;</kbd> Reverse</div>
       <div><kbd>A</kbd><kbd>D</kbd>/<kbd>&larr;</kbd><kbd>&rarr;</kbd> Steer</div>
-      <div><kbd>Shift</kbd> Boost</div>
-      <div><kbd>Space</kbd> Jump x2</div>
+      <div><kbd>Shift</kbd> Boost / Fly</div>
+      <div><kbd>Space</kbd> Jump</div>
+      <div><kbd>Space</kbd>x2 + dir Dodge</div>
       <div><kbd>Ctrl</kbd> Drift</div>
+      <div><kbd>C</kbd> Ball Cam</div>
       <div><kbd>Q</kbd> Turbo Boost</div>
       <div><kbd>E</kbd> Smoke Screen</div>
       <div><kbd>R</kbd> Oil Slick</div>
@@ -140,10 +143,14 @@
 <!-- ============== IN-GAME HUD ============== -->
 <section id="hud" class="hidden">
   <div class="hud-top">
-    <div class="score-pill team-blue"><span id="score-blue">0</span></div>
-    <div class="clock" id="hud-clock">3:00</div>
-    <div class="score-pill team-orange"><span id="score-orange">0</span></div>
+    <div class="score-pill team-blue"><small>BLUE · YOU</small><span id="score-blue">0</span></div>
+    <div class="clock-wrap">
+      <div class="clock" id="hud-clock">5:00</div>
+      <div class="clock-sub" id="hud-clock-sub"></div>
+    </div>
+    <div class="score-pill team-orange"><small>ORANGE · CPU</small><span id="score-orange">0</span></div>
   </div>
+  <div class="cam-tag" id="cam-tag">CAR CAM <kbd>C</kbd></div>
   <div class="hud-bottom">
     <div class="boost-wrap">
       <div class="boost-bar"><div class="boost-fill" id="boost-fill"></div></div>
@@ -158,7 +165,10 @@
   </div>
   <div class="smoke-overlay" id="smoke-overlay"></div>
   <div class="kickoff-banner hidden" id="kickoff-banner"></div>
-  <div class="goal-banner hidden" id="goal-banner"></div>
+  <div class="goal-banner hidden" id="goal-banner">
+    <div class="goal-title" id="goal-title"></div>
+    <div class="goal-sub" id="goal-sub"></div>
+  </div>
   <button class="btn btn-pause" id="btn-pause">II</button>
 </section>
 
@@ -176,6 +186,7 @@
   <div class="panel">
     <h2 id="end-title">Match Complete</h2>
     <p id="end-score" class="end-score">0 — 0</p>
+    <p id="end-detail" class="end-detail"></p>
     <label class="end-label">Submit your result to the leaderboard</label>
     <input type="text" id="end-name-input" class="end-name-input" placeholder="Enter your name" maxlength="20" autocomplete="off" />
     <div class="end-photo-row">

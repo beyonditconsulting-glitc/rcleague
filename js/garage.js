@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { CARS, BRANDS, getCar } from './cars.js';
-import { buildCarMesh } from './carModel.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { buildCarMesh, updateCarFx } from './carModel.js';
 import { state, savePrefs } from './state.js';
 
-let renderer, scene, camera, currentGroup, rafId;
+let renderer, scene, camera, currentGroup, currentBuilt, rafId;
+const previewClock = new THREE.Clock();
 let rotating = true;
 
 function initPreview() {
@@ -11,10 +13,17 @@ function initPreview() {
   renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.15;
 
   scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x1b2138);
+  scene.background = new THREE.Color(0x14182b);
+  // studio reflections for the candy paint, chrome and carbon
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  scene.environmentIntensity = 0.85;
 
   camera = new THREE.PerspectiveCamera(32, 1, 0.1, 50);
   camera.position.set(3.6, 2.1, 4.2);
@@ -34,8 +43,8 @@ function initPreview() {
   scene.add(rim);
 
   const floor = new THREE.Mesh(
-    new THREE.CircleGeometry(4, 32),
-    new THREE.MeshStandardMaterial({ color: 0x242b4a, roughness: 0.85 })
+    new THREE.CircleGeometry(4, 48),
+    new THREE.MeshStandardMaterial({ color: 0x1a1f33, roughness: 0.35, metalness: 0.3 })
   );
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
@@ -58,7 +67,11 @@ function resizePreview() {
 
 function animatePreview() {
   rafId = requestAnimationFrame(animatePreview);
-  if (currentGroup && rotating) currentGroup.rotation.y += 0.008;
+  if (currentGroup && rotating) currentGroup.rotation.y += 0.006;
+  if (currentBuilt) {
+    const t = previewClock.getElapsedTime();
+    updateCarFx(currentBuilt, { boosting: false, flying: false, kick: 0, speed: 0, accel: 0, time: t, dt: 1 / 60 });
+  }
   if (renderer && scene && camera) renderer.render(scene, camera);
 }
 
@@ -68,8 +81,10 @@ export function showCar(carId) {
   if (currentGroup) {
     scene.remove(currentGroup);
   }
-  const built = buildCarMesh(car, brandInfo);
+  const built = buildCarMesh(car, brandInfo, { team: 'blue' });
+  currentBuilt = built;
   currentGroup = built.group;
+  currentGroup.traverse((o) => { if (o.isMesh && !o.material.isMeshBasicMaterial && !o.material.transparent) o.castShadow = true; });
   currentGroup.position.y = 0;
   scene.add(currentGroup);
 
@@ -122,7 +137,7 @@ function markActive(carId) {
 
 function labelForClass(type) {
   const map = {
-    monsterTruck: 'Monster Truck', buggy: 'Buggy', truggy: 'Truggy',
+    proPulse: 'Wide-Body Coupe', monsterTruck: 'Monster Truck', buggy: 'Buggy', truggy: 'Truggy',
     shortCourse: 'Short Course', stadiumTruck: 'Stadium Truck',
     rockCrawler: 'Rock Crawler', drag: 'Drag', van: 'Monster Van',
   };
